@@ -104,18 +104,18 @@ npm ci --prefix ../workflows/d2-lint && node ../workflows/d2-lint/lint.mjs
 
 ## Consumers
 
-All private except v3.yannislam.org. Adding one: add its caller, then add it to repos.json in the private [dev-repos](https://github.com/AardeYamz/dev-repos) (the one repo list, also read by personal-domain-devops) and to the `CONSUMER_PAT` token's repositories, then run **Bump consumers** by hand (editing the list releases nothing, so nothing else gets a PR).
+All private except v3.yannislam.org. Adding one: add its caller, then add it to repos.json in the private [dev-repos](https://github.com/AardeYamz/dev-repos) (the one repo list, also read by infra-sites) and to the `CONSUMER_PAT` token's repositories, then run **Bump consumers** by hand (editing the list releases nothing, so nothing else gets a PR).
 
 | Repo | Calls |
 |---|---|
-| [37-bestick-rd](https://github.com/AardeYamz/37-bestick-rd) | `actionlint`, `diagram-lint`, `preview-build`, `preview-deploy`, `sync-prs` |
-| [lam-yan-lik](https://github.com/AardeYamz/lam-yan-lik), [personal-timeline](https://github.com/AardeYamz/personal-timeline), [trips](https://github.com/AardeYamz/trips) | `actionlint`, `dependabot-auto-merge`, `diagram-lint`, `preview-build`, `preview-deploy`, `sync-prs` |
+| [yl-37-bestick-rd](https://github.com/AardeYamz/yl-37-bestick-rd) | `actionlint`, `diagram-lint`, `preview-build`, `preview-deploy`, `sync-prs` |
+| [lam-yan-lik](https://github.com/AardeYamz/lam-yan-lik), [yl-timeline](https://github.com/AardeYamz/yl-timeline), [yl-trips](https://github.com/AardeYamz/yl-trips) | `actionlint`, `dependabot-auto-merge`, `diagram-lint`, `preview-build`, `preview-deploy`, `sync-prs` |
 | [v3.yannislam.org](https://github.com/AardeYamz/v3.yannislam.org) | `actionlint`, `dependabot-auto-merge`, `dependency-review`, `diagram-lint`, `preview-build`, `preview-deploy`, `sync-prs`, `zizmor` |
 | [yl-theme](https://github.com/AardeYamz/yl-theme) | `actionlint`, `dependabot-auto-merge`, `diagram-lint`, `sync-prs` |
-| [personal-domain-devops](https://github.com/AardeYamz/personal-domain-devops) | `actionlint`, `dependabot-auto-merge`, `diagram-lint`, `zizmor` |
-| [Organizing-Scripts](https://github.com/AardeYamz/Organizing-Scripts), [personal-dns-acl](https://github.com/AardeYamz/personal-dns-acl), [personal-server](https://github.com/AardeYamz/personal-server) | `actionlint`, `dependabot-auto-merge`, `diagram-lint` |
-| [personal-dns](https://github.com/AardeYamz/personal-dns) | `actionlint`, `diagram-lint` |
-| [personal-financial-scripts](https://github.com/AardeYamz/personal-financial-scripts) | `actionlint`, `dependabot-auto-merge` |
+| [infra-sites](https://github.com/AardeYamz/infra-sites) | `actionlint`, `dependabot-auto-merge`, `diagram-lint`, `zizmor` |
+| [scripts-organize](https://github.com/AardeYamz/scripts-organize), [infra-dns-access](https://github.com/AardeYamz/infra-dns-access), [infra-home-server](https://github.com/AardeYamz/infra-home-server) | `actionlint`, `dependabot-auto-merge`, `diagram-lint` |
+| [infra-dns](https://github.com/AardeYamz/infra-dns) | `actionlint`, `diagram-lint` |
+| [scripts-finance](https://github.com/AardeYamz/scripts-finance) | `actionlint`, `dependabot-auto-merge` |
 
 Repo settings that workflow YAML can't set (currently "Always suggest updating pull request branches") live in [`.github/repo-settings.json`](.github/repo-settings.json). Run `scripts/apply-repo-settings.sh` after changing it or adding a consumer; it patches this repo and every repo in dev-repos `repos.json` with your own `gh` login (admin needed), or just the repos you pass as arguments.
 
@@ -123,7 +123,7 @@ When a linter changes, bump the SHA `diagram-lint.yml` pins it to in a follow-up
 
 ## Local DevOps scripts
 
-Run by hand on a workstation (moved here from Organizing-Scripts); personal-domain-devops also runs `worktrees.py prune` and `repos.py` across the personal repos from its own workflows. Dry runs unless `--apply`, and `--repo` takes one or more names (comma separated or repeated) to limit any of them.
+Run by hand on a workstation (moved here from scripts-organize); infra-sites also runs `worktrees.py prune` and `repos.py` across the personal repos from its own workflows. Dry runs unless `--apply`, and `--repo` takes one or more names (comma separated or repeated) to limit any of them.
 
 | Script | What it does |
 |---|---|
