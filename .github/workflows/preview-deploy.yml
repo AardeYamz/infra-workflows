@@ -27,7 +27,7 @@ name: Preview deploy
 #         contents: read
 #         actions: read          # lists runs and downloads their artifacts
 #         pull-requests: write   # comments the preview links
-#       uses: AardeYamz/workflows/.github/workflows/preview-deploy.yml@<sha> # <tag>
+#       uses: AardeYamz/infra-workflows/.github/workflows/preview-deploy.yml@<sha> # <tag>
 #       with:
 #         build-workflow: pr-previews.yml
 #         main-build: npm run build        # optional; with main-output, also publishes the default branch

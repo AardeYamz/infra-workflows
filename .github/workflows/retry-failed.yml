@@ -24,7 +24,7 @@ name: Retry failed runs
 #     retry:
 #       permissions:
 #         actions: write   # re-runs the failed jobs
-#       uses: AardeYamz/workflows/.github/workflows/retry-failed.yml@<sha> # <tag>
+#       uses: AardeYamz/infra-workflows/.github/workflows/retry-failed.yml@<sha> # <tag>
 #       with:
 #         max-attempts: 3
 on:

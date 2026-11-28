@@ -23,7 +23,7 @@ name: Preview build
 #         contents: read
 #         pull-requests: read
 #         actions: write   # lists runs and artifacts; dispatches deploy-workflow
-#       uses: AardeYamz/workflows/.github/workflows/preview-build.yml@<sha> # <tag>
+#       uses: AardeYamz/infra-workflows/.github/workflows/preview-build.yml@<sha> # <tag>
 #       with:
 #         node-version: 24
 #         install: npm ci
