@@ -39,7 +39,7 @@ flowchart LR
 .github/
   workflows/        reusable templates (workflow_call) and this repo's own workflows
   rulesets/         default-branch ruleset (JSON, applied with gh api)
-  (the repo list lives in the private AardeYamz/personal-repos: Bump consumers and apply-repo-settings.sh read it)
+  (the repo list lives in the private AardeYamz/dev-repos: Bump consumers and apply-repo-settings.sh read it)
   repo-settings.json  repo settings every repo gets (applied by scripts/apply-repo-settings.sh)
   dependabot.yml    weekly action and npm bumps
   zizmor.yml        zizmor settings for this repo
@@ -104,7 +104,7 @@ npm ci --prefix ../workflows/d2-lint && node ../workflows/d2-lint/lint.mjs
 
 ## Consumers
 
-All private except v3.yannislam.org. Adding one: add its caller, then add it to repos.json in the private [personal-repos](https://github.com/AardeYamz/personal-repos) (the one repo list, also read by personal-domain-devops) and to the `CONSUMER_PAT` token's repositories, then run **Bump consumers** by hand (editing the list releases nothing, so nothing else gets a PR).
+All private except v3.yannislam.org. Adding one: add its caller, then add it to repos.json in the private [dev-repos](https://github.com/AardeYamz/dev-repos) (the one repo list, also read by personal-domain-devops) and to the `CONSUMER_PAT` token's repositories, then run **Bump consumers** by hand (editing the list releases nothing, so nothing else gets a PR).
 
 | Repo | Calls |
 |---|---|
@@ -117,7 +117,7 @@ All private except v3.yannislam.org. Adding one: add its caller, then add it to 
 | [personal-dns](https://github.com/AardeYamz/personal-dns) | `actionlint`, `diagram-lint` |
 | [personal-financial-scripts](https://github.com/AardeYamz/personal-financial-scripts) | `actionlint`, `dependabot-auto-merge` |
 
-Repo settings that workflow YAML can't set (currently "Always suggest updating pull request branches") live in [`.github/repo-settings.json`](.github/repo-settings.json). Run `scripts/apply-repo-settings.sh` after changing it or adding a consumer; it patches this repo and every repo in personal-repos `repos.json` with your own `gh` login (admin needed), or just the repos you pass as arguments.
+Repo settings that workflow YAML can't set (currently "Always suggest updating pull request branches") live in [`.github/repo-settings.json`](.github/repo-settings.json). Run `scripts/apply-repo-settings.sh` after changing it or adding a consumer; it patches this repo and every repo in dev-repos `repos.json` with your own `gh` login (admin needed), or just the repos you pass as arguments.
 
 When a linter changes, bump the SHA `diagram-lint.yml` pins it to in a follow-up PR, so the next release carries it.
 

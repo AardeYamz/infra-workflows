@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Applies .github/repo-settings.json to this repo and every repo in AardeYamz/personal-repos repos.json
+# Applies .github/repo-settings.json to this repo and every repo in AardeYamz/dev-repos repos.json
 # (or to the repos given as arguments, as `name` or `owner/name`). Needs `gh` logged in with admin on them.
 # Repo settings can't be set from workflow YAML, so run this by hand after changing the JSON or adding a consumer.
 set -euo pipefail
@@ -10,7 +10,7 @@ if [ $# -gt 0 ]; then
   repos=("$@")
 else
   repos=()
-  while read -r r; do repos+=("$r"); done < <(gh api -H 'Accept: application/vnd.github.raw' repos/AardeYamz/personal-repos/contents/repos.json | grep -oP '"repo": *"\K[^"]+')
+  while read -r r; do repos+=("$r"); done < <(gh api -H 'Accept: application/vnd.github.raw' repos/AardeYamz/dev-repos/contents/repos.json | grep -oP '"repo": *"\K[^"]+')
 fi
 
 for r in "${repos[@]}"; do

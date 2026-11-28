@@ -6,8 +6,8 @@ name: Bump consumers
 # Each PR is merged once all of its workflow runs pass (bump-repos.yml's auto-merge); a PR with a failing run stays open and fails
 # that repo's matrix job. Floating tags (v1) are ignored; only full 40-character SHA pins are rewritten.
 #
-# The repos come from repos.json in the private AardeYamz/personal-repos (every repo except this one).
-# Needs the secret CONSUMER_PAT: a fine-grained token with Contents read on personal-repos and, on the repos listed there,
+# The repos come from repos.json in the private AardeYamz/dev-repos (every repo except this one).
+# Needs the secret CONSUMER_PAT: a fine-grained token with Contents read on dev-repos and, on the repos listed there,
 # Contents, Pull requests and Workflows write plus Actions read.
 # GITHUB_TOKEN cannot reach other repos, and PRs it opened would not start their CI.
 on:
@@ -39,7 +39,7 @@ jobs:
       - name: Get the repo list
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          repository: AardeYamz/personal-repos
+          repository: AardeYamz/dev-repos
           token: ${{ secrets.CONSUMER_PAT }}
           path: list
           sparse-checkout: repos.json
@@ -71,7 +71,7 @@ jobs:
       branch: chore/workflows-bump
       paths: .github/workflows
       # Only full 40-character SHA pins are rewritten; floating tags (v1) are left alone. Both names this repo has during
-      # its rename (docs/naming.md in personal-repos) match, and a pin keeps the name it already uses.
+      # its rename (docs/naming.md in dev-repos) match, and a pin keeps the name it already uses.
       cmd: |
         shopt -s nullglob
         files=(.github/workflows/*.yml .github/workflows/*.yaml)
