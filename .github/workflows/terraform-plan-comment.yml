@@ -17,7 +17,7 @@ name: Terraform plan comment
 #       permissions:
 #         contents: read
 #         pull-requests: write
-#       uses: AardeYamz/workflows/.github/workflows/terraform-plan-comment.yml@<sha> # <tag>
+#       uses: AardeYamz/infra-workflows/.github/workflows/terraform-plan-comment.yml@<sha> # <tag>
 #       secrets:
 #         tf-api-token: ${{ secrets.TF_API_TOKEN }}
 on:

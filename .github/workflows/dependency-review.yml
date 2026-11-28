@@ -8,7 +8,7 @@ name: Dependency review
 #     dependency-review:
 #       permissions:
 #         contents: read
-#       uses: AardeYamz/workflows/.github/workflows/dependency-review.yml@<sha> # <tag>
+#       uses: AardeYamz/infra-workflows/.github/workflows/dependency-review.yml@<sha> # <tag>
 on:
   workflow_call:
     inputs:

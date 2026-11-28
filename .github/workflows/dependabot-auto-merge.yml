@@ -20,7 +20,7 @@ name: Dependabot auto-merge
 #       permissions:
 #         contents: write
 #         pull-requests: write
-#       uses: AardeYamz/workflows/.github/workflows/dependabot-auto-merge.yml@<sha> # <tag>
+#       uses: AardeYamz/infra-workflows/.github/workflows/dependabot-auto-merge.yml@<sha> # <tag>
 #       with:
 #         required-workflow: Build & Test
 on:

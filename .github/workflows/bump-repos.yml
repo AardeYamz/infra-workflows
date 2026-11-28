@@ -19,7 +19,7 @@ name: Bump repos
 # Caller:
 #   jobs:
 #     bump:
-#       uses: AardeYamz/workflows/.github/workflows/bump-repos.yml@<sha> # <tag>
+#       uses: AardeYamz/infra-workflows/.github/workflows/bump-repos.yml@<sha> # <tag>
 #       with:
 #         branch: chore/theme-bump
 #         title: Bump theme to ${{ needs.gate.outputs.version }}

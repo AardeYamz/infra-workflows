@@ -10,7 +10,7 @@ name: Terraform release tag
 #       needs: [ci, terraform]
 #       permissions:
 #         contents: write
-#       uses: AardeYamz/workflows/.github/workflows/terraform-release.yml@<sha> # <tag>
+#       uses: AardeYamz/infra-workflows/.github/workflows/terraform-release.yml@<sha> # <tag>
 on:
   workflow_call:
     inputs:

@@ -23,7 +23,7 @@ name: CI
 #         pull-requests: read     # lists a PR's changed files
 #         security-events: write  # zizmor and CodeQL upload SARIF
 #         actions: read
-#       uses: AardeYamz/workflows/.github/workflows/ci.yml@<sha> # <tag>
+#       uses: AardeYamz/infra-workflows/.github/workflows/ci.yml@<sha> # <tag>
 #       with:
 #         d2: true
 #         node-version: 24
