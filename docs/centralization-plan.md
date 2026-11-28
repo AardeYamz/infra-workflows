@@ -16,25 +16,25 @@ coursework or forks with no CI). Run counts are the last 30 days, from the Actio
 | Repo | Workflows | Runs / 30 d | Cancelled | Notes |
 | --- | --- | ---: | ---: | --- |
 | v3.yannislam.org | build-test, security, pr-previews, pr-previews-deploy, sync-prs, dependabot-auto-merge, release, vercel-build-warnings | 1000+ | 32 | Previews already deduplicated (the model below). Inline copies of sync-prs, zizmor, dependency-review, dependabot-auto-merge. 116 runs held as `action_required`. |
-| trips | deploy, check, sync-prs, diagram-lint | 558 | 100 | Every run rebuilds main **and every open PR**. `push: branches: ['**']` plus `pull_request` runs twice per PR push. Floating `@v7` / `@v1` pins. |
-| 37-bestick-rd | build, deploy (called), sync-prs, diagram-lint | 545 | 79 | Every run rebuilds every open PR (`site-prs`). Deploy job is correctly separated from PR code. |
+| yl-trips | deploy, check, sync-prs, diagram-lint | 558 | 100 | Every run rebuilds main **and every open PR**. `push: branches: ['**']` plus `pull_request` runs twice per PR push. Floating `@v7` / `@v1` pins. |
+| yl-37-bestick-rd | build, deploy (called), sync-prs, diagram-lint | 545 | 79 | Every run rebuilds every open PR (`site-prs`). Deploy job is correctly separated from PR code. |
 | yl-theme | check, bump-consumers, sync-prs (inline), mermaid-lint (old linter) | 270 | 0 | `bump-consumers` starts on every Check run, PRs included, and the gate job exits. |
 | lam-yan-lik | deploy, sync-prs, diagram-lint | 193 | 30 | Rebuilds every open PR each run (`tools/stage-previews.sh`). Calls `wrangler-action` directly, not the shared deploy action. |
-| personal-timeline | build, sync-prs, diagram-lint | 176 | 36 | Rebuilds every open PR each run. **Fork PRs are not filtered out**, and PR code runs in the same job that later deploys with the Cloudflare token. Floating `@v7` / `@v1` pins. |
-| personal-domain-devops | check, zizmor, diagram-lint, create-cloudflare-token | 138 | 0 | Home of `deploy/` (composite action), `worker/`, and the **old** `mermaid-lint/`. |
-| Organizing-Scripts | ci, mermaid-lint (old linter, `ubuntu-latest`) | 117 | 0 | |
-| personal-dns | terraform-lint, terraform-prod, diagram-lint | 104 | 0 | Terraform plan/apply is repo-specific; keep. |
-| personal-financial-scripts | ci | 101 | 0 | `push:` on every branch plus `pull_request`: two runs per PR push. |
+| yl-timeline | build, sync-prs, diagram-lint | 176 | 36 | Rebuilds every open PR each run. **Fork PRs are not filtered out**, and PR code runs in the same job that later deploys with the Cloudflare token. Floating `@v7` / `@v1` pins. |
+| infra-sites | check, zizmor, diagram-lint, create-cloudflare-token | 138 | 0 | Home of `deploy/` (composite action), `worker/`, and the **old** `mermaid-lint/`. |
+| scripts-organize | ci, mermaid-lint (old linter, `ubuntu-latest`) | 117 | 0 | |
+| infra-dns | terraform-lint, terraform-prod, diagram-lint | 104 | 0 | Terraform plan/apply is repo-specific; keep. |
+| scripts-finance | ci | 101 | 0 | `push:` on every branch plus `pull_request`: two runs per PR push. |
 | workflows | selftest, release, bump-consumers, sync-main, scorecard + templates | 44 | 0 | |
-| personal-dns-acl, personal-server, personal-messages, oneplus-dodge-updater | one lint or build each | ~20 each | 0 | |
+| infra-dns-access, infra-home-server, yl-messages, oneplus-dodge-updater | one lint or build each | ~20 each | 0 | |
 
-Already centralized: `diagram-lint` (9 repos), `sync-prs` (4 repos), `zizmor` (personal-domain-devops).
+Already centralized: `diagram-lint` (9 repos), `sync-prs` (4 repos), `zizmor` (infra-sites).
 Self-hosted runner: `vars.RUNNER = yl-home` in the private repos, so their minutes are free but share one machine; a
 wasted build there delays every other repo's checks.
 
 ### Where the build time goes
 
-The four Cloudflare sites (37-bestick-rd, trips, lam-yan-lik, personal-timeline) serve main and every PR preview from one
+The four Cloudflare sites (yl-37-bestick-rd, yl-trips, lam-yan-lik, yl-timeline) serve main and every PR preview from one
 Worker, and a Worker deploy replaces all its assets. So each run today rebuilds **main plus all N open PRs** and deploys.
 A merge to main makes `sync-prs` push to each of the N PRs, and each push starts another full run: about N × (N + 1) builds
 for one merge, almost all of them thrown away by `cancel-in-progress` (the 245 cancelled runs above).
@@ -75,10 +75,10 @@ Add two reusable workflows, generalized from v3's `pr-previews.yml` / `pr-previe
   falling back to the PR's previous build while its new one is still running. This job holds the deploy secret and runs no
   PR code.
 
-~~Move `personal-domain-devops/deploy/` into this repo as `cloudflare-deploy/`.~~ Dropped: the deploy action is private
-infrastructure and stays in personal-domain-devops; `preview-deploy.yml` takes the deploy command as an input instead.
+~~Move `infra-sites/deploy/` into this repo as `cloudflare-deploy/`.~~ Dropped: the deploy action is private
+infrastructure and stays in infra-sites; `preview-deploy.yml` takes the deploy command as an input instead.
 
-Order: **personal-timeline first** (it also fixes the fork-PR / shared-job issue), then trips, lam-yan-lik, 37-bestick-rd,
+Order: **yl-timeline first** (it also fixes the fork-PR / shared-job issue), then yl-trips, lam-yan-lik, yl-37-bestick-rd,
 and v3.yannislam.org last (it already works; it just drops ~280 lines).
 
 Expected effect: a PR push builds one PR, not N + 1; a merge to main builds main once plus each PR once, and deploys once
@@ -95,7 +95,7 @@ still reports the required checks as passed, which a workflow-level `paths:` can
 Consumers then carry one `ci.yml` caller instead of `diagram-lint.yml` + `check.yml` + `security.yml`. Required-check
 names stay stable (`ci / diagrams`, `ci / test`, ...); update each repo's ruleset in the same PR.
 
-Also fix the double triggers while touching each repo: `trips` (`push: '**'`) and `personal-financial-scripts` (`push:`
+Also fix the double triggers while touching each repo: `yl-trips` (`push: '**'`) and `scripts-finance` (`push:`
 with no branch filter) should push-trigger on the default branch only.
 
 ### Phase 3: finish moving inline copies onto the templates
@@ -107,9 +107,9 @@ with no branch filter) should push-trigger on the default branch only.
 | v3.yannislam.org | `dependabot-auto-merge.yml` | `dependabot-auto-merge.yml` template |
 | v3.yannislam.org | dependency-review step in `build-test.yml` | `dependency-review.yml` template |
 | yl-theme | `sync-prs.yml` (63 lines) | template |
-| yl-theme, Organizing-Scripts | `mermaid-lint.yml` using `personal-domain-devops/mermaid-lint@v1` | `diagram-lint.yml` template |
+| yl-theme, scripts-organize | `mermaid-lint.yml` using `infra-sites/mermaid-lint@v1` | `diagram-lint.yml` template |
 
-Then delete `personal-domain-devops/mermaid-lint/` and update the global `CLAUDE.md` "Mermaid diagrams" section, which still
+Then delete `infra-sites/mermaid-lint/` and update the global `CLAUDE.md` "Mermaid diagrams" section, which still
 names it as the shared linter.
 
 v3's 116 `action_required` runs are PR-preview runs held for approval after its inline sync-prs pushes. The template
@@ -130,12 +130,12 @@ ecosystem), with `cooldown: 7 days` and grouped updates (one PR per ecosystem pe
 `dependabot-auto-merge.yml` template for patch/minor updates that pass CI. Grouping matters for the build budget: each
 Dependabot PR is a preview build.
 
-Pins to fix on the way (org standard is a full SHA with a tag comment): `trips/check.yml`, `trips/deploy.yml`,
-`personal-timeline/build.yml` (`actions/*@v7`, `deploy@v1`), `Organizing-Scripts/mermaid-lint.yml` (`@v1`, `ubuntu-latest`).
+Pins to fix on the way (org standard is a full SHA with a tag comment): `yl-trips/check.yml`, `yl-trips/deploy.yml`,
+`yl-timeline/build.yml` (`actions/*@v7`, `deploy@v1`), `scripts-organize/mermaid-lint.yml` (`@v1`, `ubuntu-latest`).
 
 ### What stays in each repo
 
-Repo-specific build commands and data (passed as inputs), `personal-dns` Terraform plan/apply, `personal-domain-devops`
+Repo-specific build commands and data (passed as inputs), `infra-dns` Terraform plan/apply, `infra-sites`
 token minting, v3's Vercel `release` / `vercel-build-warnings` (they react to Vercel's own deployments), and
 `oneplus-dodge-updater`'s Windows/Rust build.
 
@@ -157,15 +157,15 @@ All items are on the Personal Infra project board. Status as of 2026-11-24:
 | Phase | Item | Status |
 | --- | --- | --- |
 | 1 | #12 Add reusable preview-build and preview-deploy workflows | Done (#11, #25) |
-| 1 | #13 personal-timeline, #14 trips, #15 lam-yan-lik, #16 37-bestick-rd, #17 v3.yannislam.org: move previews onto them | Done: all five call the templates |
+| 1 | #13 yl-timeline, #14 trips, #15 lam-yan-lik, #16 yl-37-bestick-rd, #17 v3.yannislam.org: move previews onto them | Done: all five call the templates |
 | 2 | #18 Add a reusable ci.yml | Template done (#26); no repo calls it yet. Rollout: #34 |
 | 3 | #19 v3.yannislam.org inline copies onto the templates | Done: sync-prs, zizmor, dependency-review, dependabot-auto-merge |
-| 3 | #20 Retire the old personal-domain-devops mermaid-lint | Done: `mermaid-lint/` removed there |
+| 3 | #20 Retire the old infra-sites mermaid-lint | Done: `mermaid-lint/` removed there |
 | 4 | #21 Make bump-consumers reusable | Done (#27, `bump-repos.yml`); yl-theme's caller is AardeYamz/yl-theme#48 |
-| 5 | #22 Grouped Dependabot with auto-merge everywhere | Done except the auto-merge caller in 37-bestick-rd and personal-dns (#22 stays open for those) |
+| 5 | #22 Grouped Dependabot with auto-merge everywhere | Done except the auto-merge caller in yl-37-bestick-rd and infra-dns (#22 stays open for those) |
 
 Audit findings, filed in their own repos:
 
-- AardeYamz/personal-timeline#62 (high): fork PRs built in the job that deploys with the Cloudflare token
-- AardeYamz/personal-timeline#63, AardeYamz/trips#96 (medium): floating action pins
-- AardeYamz/trips#97, AardeYamz/personal-financial-scripts#102 (low): double push + pull_request triggers
+- AardeYamz/yl-timeline#62 (high): fork PRs built in the job that deploys with the Cloudflare token
+- AardeYamz/yl-timeline#63, AardeYamz/yl-trips#96 (medium): floating action pins
+- AardeYamz/yl-trips#97, AardeYamz/scripts-finance#102 (low): double push + pull_request triggers
