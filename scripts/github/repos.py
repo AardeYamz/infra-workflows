@@ -6,6 +6,8 @@ r"""Bulk GitHub chores: Actions and PRs across the repos under ~/GitHub, and arc
     python scripts/github/repos.py builds --workflow build.yml --apply
     python scripts/github/repos.py sync-prs                        # dry run: which PRs are behind, which conflict
     python scripts/github/repos.py sync-prs --repo 37-bestick-rd --apply
+    python scripts/github/repos.py open-prs                        # dry run: branches with no PR, and which conflict
+    python scripts/github/repos.py open-prs --repo trips --apply
     python scripts/github/repos.py archive --older-than 730        # dry run: repos with no commit in 2 years
     python scripts/github/repos.py archive --match '^[23][0-9]{2}_' --apply
 
@@ -23,6 +25,14 @@ branch's copy, as that workflow does. A PR that conflicts is left alone and repo
 reports conflicts too). Fork and Dependabot PRs are skipped. A push made with your own token (not
 GITHUB_TOKEN) starts the PR's pull_request workflows as usual.
 
+open-prs: for each branch on origin that has never had a PR (open, closed or merged), merges
+origin/<default> into it the same way sync-prs does, pushes, and opens a draft PR into the default
+branch (--ready for a ready one; a repo that does not offer drafts gets a ready one). The title is
+the subject of the branch's only commit, else the branch name; the body lists its commits. Skipped:
+gh-pages and dependabot/ branches, branches with no history in common with the default branch,
+branches with nothing the default branch lacks, and branches whose changes are already on it after
+the merge (reported as empty). A conflicting branch is left alone and reported.
+
 archive: archives (makes read-only) repos on GitHub that --owner owns; local checkouts are not needed
 or touched. Pick them with at least one of --older-than DAYS (last commit on the default branch; the push
 date and other branches are ignored, since bulk maintenance branches renew them), --match REGEX (searched
@@ -30,7 +40,7 @@ in the name) and --repo; a repo must pass every one given. Branches with newer c
 check them before --apply. --exclude names are never touched, and a repo with open issues or PRs is
 skipped unless --include-open. Undo with `gh repo unarchive OWNER/NAME`.
 
-builds and sync-prs only touch repos whose origin you own (your gh login, or --owner), so upstream
+builds, sync-prs and open-prs only touch repos whose origin you own (your gh login, or --owner), so upstream
 clones under ~/GitHub are left alone. All are dry runs unless --apply. Needs the `gh` CLI, logged in
 with access to the repos (in CI, a token in GH_TOKEN). Shared plumbing lives in scripts/common/gitrepos.py.
 """
@@ -238,9 +248,10 @@ def ci_owned_paths(repo, base):
     return m.group(1).strip("'\"").split() if m else []
 
 
-def sync_pr(repo, base, number, branch, ci_owned, apply):
-    """Merge origin/<base> into the PR branch in a throwaway worktree. Returns a status word."""
-    label = f"#{number} ({branch})"
+def merge_default(repo, base, branch, ci_owned, apply, label, need_changes=False):
+    """Merge origin/<base> into origin/<branch> in a throwaway worktree and push the merge. Returns
+    current, updated, conflict, failed, or (with need_changes) empty when nothing would differ from
+    <base> afterwards (the branch's changes are already on it)."""
     if git(repo, "rev-parse", "--verify", "-q", f"refs/remotes/origin/{branch}")[0] != 0:
         # Not fetched yet (--no-fetch on an old checkout); fetch just this branch.
         rc, _, err = git(repo, "fetch", "--quiet", "origin", f"+refs/heads/{branch}:refs/remotes/origin/{branch}")
@@ -249,6 +260,9 @@ def sync_pr(repo, base, number, branch, ci_owned, apply):
             return "failed"
     tip = git(repo, "rev-parse", f"refs/remotes/origin/{branch}")[1]
     if git(repo, "merge-base", "--is-ancestor", f"origin/{base}", tip)[0] == 0:
+        if need_changes and git(repo, "diff", "--quiet", f"origin/{base}", tip)[0] == 0:
+            print(f"  empty   {label}: no changes left against {base}")
+            return "empty"
         print(f"  current {label}")
         return "current"
     behind = git(repo, "rev-list", "--count", f"{tip}..origin/{base}")[1]
@@ -267,6 +281,9 @@ def sync_pr(repo, base, number, branch, ci_owned, apply):
             shown = ", ".join(conflicts[:5]) + (" ..." if len(conflicts) > 5 else "")
             print(f"  CONFLICT {label}: {shown}; not updated, merge {base} in by hand")
             return "conflict"
+        if need_changes and git(tree, "diff", "--cached", "--quiet", f"origin/{base}")[0] == 0:
+            print(f"  empty   {label}: {base} already has everything on it")
+            return "empty"
         if not apply:
             print(f"  update  {label}: {behind} commit(s) behind {base}, merges cleanly  (dry run)")
             return "updated"
@@ -284,6 +301,11 @@ def sync_pr(repo, base, number, branch, ci_owned, apply):
         git(repo, "worktree", "remove", "--force", tree)
         git(repo, "worktree", "prune")
         shutil.rmtree(tmp, ignore_errors=True)
+
+
+def sync_pr(repo, base, number, branch, ci_owned, apply):
+    """Merge origin/<base> into the PR branch in a throwaway worktree. Returns a status word."""
+    return merge_default(repo, base, branch, ci_owned, apply, f"#{number} ({branch})")
 
 
 def cmd_sync_prs(args):
@@ -310,6 +332,104 @@ def cmd_sync_prs(args):
     verb = "updated" if args.apply else "would update"
     print(f"\n{verb} {totals['updated']}, current {totals['current']}, skipped {totals['skipped']}, "
           f"conflicts {totals['conflict']}, failed {totals['failed']}"
+          + ("" if args.apply else "  (re-run with --apply)"))
+    return 1 if totals["failed"] or totals["conflict"] else 0
+
+
+# -------------------------------------------------------------------------------------------- open-prs
+
+SKIP_BRANCHES = re.compile(r"^(gh-pages|dependabot/)")
+
+
+def pr_heads(name):
+    """Branch names of owner/name that have had a PR from this repo, in any state."""
+    owner = name.split("/")[0]
+    rc, out, err = gh("api", "--paginate", f"repos/{name}/pulls?state=all&per_page=100",
+                      "--jq", ".[].head.label")
+    if rc != 0:
+        raise RuntimeError(f"listing PRs: {first_line(err)}")
+    return {label.split(":", 1)[1] for label in out.splitlines() if label.startswith(owner + ":")}
+
+
+def branches_without_pr(repo, base, heads):
+    """([(branch, skip reason or None)] for the origin branches that have never had a PR, how many
+    other branches have had one)."""
+    out = git(repo, "for-each-ref", "--format=%(refname:strip=3)", "refs/remotes/origin/")[1]
+    result, with_pr = [], 0
+    for branch in out.splitlines():
+        if branch in ("HEAD", base):
+            continue
+        if branch in heads:
+            with_pr += 1
+            continue
+        reason = None
+        if SKIP_BRANCHES.search(branch):
+            reason = "deploy or Dependabot branch"
+        elif git(repo, "merge-base", f"origin/{base}", f"origin/{branch}")[0] != 0:
+            reason = f"no history in common with {base}"
+        elif git(repo, "rev-list", "--count", f"origin/{base}..origin/{branch}")[1] == "0":
+            reason = f"nothing on it that {base} lacks"
+        result.append((branch, reason))
+    return result, with_pr
+
+
+def pr_text(repo, base, branch):
+    """(title, body) for a new PR: the subject of a lone commit (else the branch name), and the commits."""
+    log = git(repo, "log", "--no-merges", "--reverse", "--format=%h%x00%s", f"origin/{base}..origin/{branch}")[1]
+    commits = [line.split("\0", 1) for line in log.splitlines() if "\0" in line]
+    title = commits[0][1] if len(commits) == 1 else branch
+    body = (f"Opens a PR for `{branch}`, which had none. `{base}` was merged in first.\n\n## Commits\n\n"
+            + "\n".join(f"- {subject} ({sha})" for sha, subject in commits)
+            + "\n\nOpened by `scripts/github/repos.py open-prs` in AardeYamz/workflows.\n")
+    return title, body
+
+
+def create_pr(name, base, branch, title, body, draft):
+    """Open the PR over REST (no GraphQL quota). Falls back to a ready PR where drafts are not offered."""
+    args = ["api", f"repos/{name}/pulls", "-f", f"title={title}", "-f", f"head={branch}", "-f", f"base={base}",
+            "-f", f"body={body}", "--jq", ".html_url"]
+    rc, out, err = gh(*args, "-F", f"draft={'true' if draft else 'false'}")
+    if rc != 0 and draft and "draft" in err.lower():
+        rc, out, err = gh(*args, "-F", "draft=false")
+    return (out, None) if rc == 0 else (None, first_line(err))
+
+
+def cmd_open_prs(args):
+    totals = {"opened": 0, "has PR": 0, "skipped": 0, "empty": 0, "conflict": 0, "failed": 0}
+    for repo, base, name in targets(args):
+        try:
+            heads = pr_heads(name)
+        except RuntimeError as e:
+            print(f"  FAILED  {e}")
+            totals["failed"] += 1
+            continue
+        candidates, with_pr = branches_without_pr(repo, base, heads)
+        totals["has PR"] += with_pr
+        if not candidates:
+            print("  every branch has a PR")
+            continue
+        ci_owned = ci_owned_paths(repo, base)
+        for branch, reason in candidates:
+            if reason:
+                print(f"  skip    {branch}: {reason}")
+                totals["skipped"] += 1
+                continue
+            title, body = pr_text(repo, base, branch)
+            status = merge_default(repo, base, branch, ci_owned, args.apply, branch, need_changes=True)
+            if status not in ("current", "updated"):
+                totals[status] += 1
+                continue
+            if not args.apply:
+                print(f"  open    {branch}: \"{title}\"  (dry run)")
+                totals["opened"] += 1
+                continue
+            url, err = create_pr(name, base, branch, title, body, not args.ready)
+            print(f"  opened  {branch}: {url}" if url else f"  FAILED  {branch}: open PR: {err}")
+            totals["opened" if url else "failed"] += 1
+
+    verb = "opened" if args.apply else "would open"
+    print(f"\n{verb} {totals['opened']}, already had a PR {totals['has PR']}, skipped {totals['skipped']}, "
+          f"empty {totals['empty']}, conflicts {totals['conflict']}, failed {totals['failed']}"
           + ("" if args.apply else "  (re-run with --apply)"))
     return 1 if totals["failed"] or totals["conflict"] else 0
 
@@ -422,6 +542,10 @@ def build_parser():
     s = sub.add_parser("sync-prs", help="merge the default branch into every open PR that is behind")
     add_args(s)
     s.set_defaults(func=cmd_sync_prs)
+    o = sub.add_parser("open-prs", help="merge the default branch into every branch with no PR, then open one")
+    add_args(o)
+    o.add_argument("--ready", action="store_true", help="open ready-for-review PRs instead of drafts")
+    o.set_defaults(func=cmd_open_prs)
     a = sub.add_parser("archive", help="archive old or matching repos on GitHub")
     a.add_argument("--older-than", type=positive_int, metavar="DAYS", help="no commit on the default branch for DAYS days")
     a.add_argument("--match", type=re.compile, metavar="REGEX", help="repo names this regex is found in")

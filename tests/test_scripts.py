@@ -84,6 +84,10 @@ class ReposCliTest(unittest.TestCase):
         self.assertTrue(p.parse_args(["sync-prs", "--apply"]).apply)
         with self.assertRaises(SystemExit):
             p.parse_args(["sync-prs", "--prs"])  # --prs belongs to builds only
+        a = p.parse_args(["open-prs", "--ready"])
+        self.assertTrue(a.ready and not a.apply)
+        with self.assertRaises(SystemExit):
+            p.parse_args(["sync-prs", "--ready"])  # --ready belongs to open-prs only
 
     def test_archive_selection(self):
         import datetime
@@ -192,6 +196,33 @@ class SyncPrTest(unittest.TestCase):
         self.assertEqual(self.git(self.repo, "show", "origin/feat:ver.txt"), "2")
         self.assertEqual(self.git(self.repo, "show", "origin/feat:b.txt"), "b")
         self.assertEqual(self.sync(["ver.txt"], True), "current")
+
+    def test_open_prs_candidates(self):
+        import repos
+        self.git(self.repo, "checkout", "-q", "-b", "done", "origin/main")
+        self.git(self.repo, "push", "-q", "origin", "done")  # nothing main lacks
+        self.git(self.repo, "checkout", "-q", "--orphan", "gh-pages")
+        self.commit({"index.html": "x"}, "site")
+        self.git(self.repo, "push", "-q", "origin", "gh-pages")
+        self.git(self.repo, "checkout", "-q", "-b", "old", "origin/main")
+        self.commit({"c.txt": "c"}, "old work")
+        self.git(self.repo, "push", "-q", "origin", "old")
+        self.git(self.repo, "fetch", "-q", "origin")
+        found, with_pr = repos.branches_without_pr(self.repo, "main", {"old"})
+        self.assertEqual(with_pr, 1)
+        self.assertEqual(dict(found), {"done": "nothing on it that main lacks", "feat": None,
+                                       "gh-pages": "deploy or Dependabot branch"})
+        self.assertEqual(repos.pr_text(self.repo, "main", "feat")[0], "feat")  # lone commit: its subject
+
+    def test_superseded_branch_is_empty(self):
+        import repos
+        self.git(self.repo, "checkout", "-q", "-b", "stale", "origin/main~1")
+        self.commit({"a.txt": "a2"}, "same change as main")
+        self.git(self.repo, "push", "-q", "origin", "stale")
+        self.git(self.repo, "fetch", "-q", "origin")
+        os.environ.update(GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@t", GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@t")
+        self.assertEqual(repos.merge_default(self.repo, "main", "stale", ["ver.txt"], True, "stale",
+                                             need_changes=True), "empty")
 
 
 if __name__ == "__main__":
