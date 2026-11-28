@@ -3,8 +3,9 @@ name: Terraform plan comment
 # On a pull request, runs a speculative plan of a Terraform root whose workspace lives in HCP Terraform (CLI-driven
 # `terraform plan` against the root's cloud block; HCP runs it with the workspace's own variables and never applies it)
 # and posts the output as one PR comment, updated in place on each push. Email addresses are redacted from the log and
-# the comment. The job fails when the plan fails, after commenting. Without the tf-api-token secret (Dependabot and fork
-# PRs get no secrets) it skips with a notice. Pair it with terraform-lint.yml and terraform-release.yml.
+# the comment. The job fails when the plan fails, after commenting. Dependabot and fork PRs get no secrets, so without the
+# tf-api-token secret their runs skip with a notice; any other run without it fails, so a green check always means a plan
+# ran (a missing or empty secret would otherwise pass unnoticed). Pair it with terraform-lint.yml and terraform-release.yml.
 #
 # A speculative plan runs the PR's Terraform code with the workspace's variables, so only same-repo PRs (which get
 # secrets) can trigger one; fork PRs cannot.
@@ -59,10 +60,18 @@ jobs:
       HAS_TOKEN: ${{ secrets.tf-api-token != '' }}
       TF_IN_AUTOMATION: 'true'
     steps:
-      - name: Skip without a token
+      - name: Check for a token
         if: env.HAS_TOKEN != 'true'
         working-directory: .
-        run: echo "::notice::No tf-api-token secret (Dependabot or fork PR), so no plan."
+        env:
+          NO_SECRETS: ${{ github.actor == 'dependabot[bot]' || github.event.pull_request.head.repo.full_name != github.repository }}
+        run: |
+          if [ "$NO_SECRETS" = true ]; then
+            echo "::notice::Dependabot and fork PRs get no secrets, so no plan."
+          else
+            echo "::error::tf-api-token is empty, so nothing was planned. Set the caller's secret (usually TF_API_TOKEN)."
+            exit 1
+          fi
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: env.HAS_TOKEN == 'true'
