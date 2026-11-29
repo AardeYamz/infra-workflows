@@ -1,0 +1,61 @@
+name: Dispatch after merge
+
+# Starts workflows on the default branch after dependabot-auto-merge.yml merged a PR. That merge is made with
+# GITHUB_TOKEN, so it starts no `push` workflows (a deploy, say); workflow_dispatch is the one event the token may
+# start. It is a separate workflow so that only callers that need it grant actions: write.
+#
+# Call it next to the auto-merge job:
+#   jobs:
+#     auto-merge:
+#       ...
+#     deploy-after-merge:
+#       needs: auto-merge
+#       # !cancelled(): still deploy when the merge happened but a later step of auto-merge failed.
+#       if: ${{ !cancelled() && needs.auto-merge.outputs.merged == 'true' }}
+#       permissions:
+#         actions: write
+#       uses: AardeYamz/infra-workflows/.github/workflows/dispatch-after-merge.yml@<sha> # <tag>
+#       with:
+#         workflows: deploy.yml
+# Each workflow named needs a workflow_dispatch trigger on the default branch. Its `paths` filter does not apply.
+on:
+  workflow_call:
+    inputs:
+      workflows:
+        description: Space-separated workflow files to run with workflow_dispatch.
+        type: string
+        required: true
+      runs-on:
+        description: Runner label. Empty means the caller's vars.RUNNER, else ubuntu-26.04.
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  dispatch:
+    runs-on: ${{ inputs.runs-on || vars.RUNNER || 'ubuntu-26.04' }}
+    timeout-minutes: 10
+    permissions:
+      actions: write
+    steps:
+      - name: Dispatch the workflows on the default branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          REF: ${{ github.event.repository.default_branch }}
+          WORKFLOWS: ${{ inputs.workflows }}
+        run: |
+          failed=0
+          read -ra list <<<"$(tr '\n' ' ' <<<"$WORKFLOWS")"
+          [ "${#list[@]}" -gt 0 ] || { echo "::error::no workflows to dispatch"; exit 1; }
+          for wf in "${list[@]}"; do
+            if gh workflow run "$wf" --ref "$REF"; then
+              echo "Dispatched $wf on $REF" >> "$GITHUB_STEP_SUMMARY"
+            else
+              echo "::error::could not dispatch $wf on $REF"
+              failed=1
+            fi
+          done
+          exit "$failed"
