@@ -71,17 +71,20 @@ jobs:
       contents: read
     uses: ./.github/workflows/dependency-review.yml
 
-  # The one-entry-point template: its combined lint job and its test jobs.
+  # The one-entry-point template: its combined lint job, its test jobs, and its codeql and dependency-review pass-throughs.
+  # Those two repeat the jobs above on purpose: it is the only run of ci.yml's inputs and gate with them on.
   ci:
     permissions:
       contents: read
       pull-requests: read
-      security-events: write   # zizmor and codeql are nested jobs: the caller must grant what they ask for, even switched off
+      security-events: write   # zizmor and codeql upload SARIF
       actions: read
     uses: ./.github/workflows/ci.yml
     with:
       d2: true
       zizmor-advanced-security: false   # the `zizmor` job above uploads the SARIF
+      codeql: true
+      dependency-review: true
       node-version: 24
       test: node --version
       # Two parallel test jobs (ci / tests (node), ci / tests (shell)) to exercise the matrix and the gate.
