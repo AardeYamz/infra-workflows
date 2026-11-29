@@ -380,7 +380,7 @@ def pr_text(repo, base, branch):
     title = commits[0][1] if len(commits) == 1 else branch
     body = (f"Opens a PR for `{branch}`, which had none. `{base}` was merged in first.\n\n## Commits\n\n"
             + "\n".join(f"- {subject} ({sha})" for sha, subject in commits)
-            + "\n\nOpened by `scripts/github/repos.py open-prs` in AardeYamz/workflows.\n")
+            + "\n\nOpened by `scripts/github/repos.py open-prs` in AardeYamz/infra-workflows.\n")
     return title, body
 
 
