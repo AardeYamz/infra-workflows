@@ -26,7 +26,10 @@ case "$1 $2" in
   "pr view") echo "$FAKE_MERGED_BY" ;;
   "pr checks") echo "$FAKE_CHECKS" ;;
   "pr comment") exit "${FAKE_COMMENT_EXIT:-0}" ;;
-  "api --paginate") printf '%s' "$FAKE_COMMENT_IDS" ;;
+  "api --paginate") printf '%s' "$FAKE_COMMENT_IDS"; exit "${FAKE_LIST_EXIT:-0}" ;;
+  "api -X") exit "${FAKE_PATCH_EXIT:-0}" ;;
+  "api repos/"*"/comments") exit "${FAKE_COMMENT_EXIT:-0}" ;;
+  "api repos/"*"/actions/runs?"*) jq -r "$4" <<< "$FAKE_RUNS" ;;
   "workflow run") [ "$3" != "$FAKE_BAD_WORKFLOW" ] ;;
   *) echo "unexpected: gh $*" >&2; exit 99 ;;
 esac
@@ -58,8 +61,8 @@ class AutoMergeRulesTest(unittest.TestCase):
             safe = update != MAJOR or kind == DEV
             with self.subTest(update=update, kind=kind, required=required):
                 got = [condition("dependabot-auto-merge.yml", name, context)
-                       for name in ("Merge a safe update that passed CI", "Wait for CI, then merge safe updates")]
-                self.assertEqual(got, [safe and not required, safe and bool(required)])
+                       for name in ("Comment that the jobs passed", "Merge a safe update that passed CI", "Wait for CI, then merge safe updates")]
+                self.assertEqual(got, [safe and not required, safe and not required, safe and bool(required)])
 
     def test_comment_only_after_a_merge_step_succeeded(self):
         for first, second in itertools.product(("success", "failure", "skipped"), repeat=2):
@@ -92,7 +95,7 @@ class StepTest(unittest.TestCase):
             files = {n: os.path.join(tmp, n) for n in ("FAKE_LOG", "GITHUB_OUTPUT", "GITHUB_STEP_SUMMARY")}
             for path in files.values():
                 open(path, "w").close()
-            full = dict(os.environ, PATH=tmp + os.pathsep + os.environ["PATH"], **files, **env)
+            full = dict(os.environ, RUNNER_TEMP=tmp, PATH=tmp + os.pathsep + os.environ["PATH"], **files, **env)
             r = subprocess.run(["bash", "-e", "-c", script], env=full, capture_output=True, text=True, timeout=60)
             with open(files["FAKE_LOG"], encoding="utf-8") as f:
                 r.calls = [json.loads(line) for line in f]
@@ -168,14 +171,80 @@ class MergeCommentTest(StepTest):
         r = self.report(FAKE_MERGED_BY="someone")
         self.assertEqual((r.returncode, r.outputs, self.made(r, "pr", "comment")), (0, [], []))
 
-    def test_a_rerun_does_not_comment_twice(self):
-        r = self.report(FAKE_COMMENT_IDS="7")
+    def test_updates_the_earlier_comment_instead_of_adding_one(self):
+        r = self.report(FAKE_COMMENT_IDS="7\n9")
         self.assertEqual((r.returncode, r.outputs, self.made(r, "pr", "comment")), (0, ["merged=true"], []))
+        (edit,) = self.made(r, "api", "-X", "PATCH")
+        self.assertEqual(edit[3], "repos/o/r/issues/comments/7")
+        self.assertIn("Auto-merged", " ".join(edit))
 
     def test_a_failed_comment_still_reports_the_merge(self):
         r = self.report(FAKE_COMMENT_EXIT="1")
         self.assertNotEqual(r.returncode, 0)
         self.assertEqual(r.outputs, ["merged=true"])
+
+
+class CommentBeforeMergeTest(StepTest):
+    workflow = "dependabot-auto-merge.yml"
+
+    def comment(self, **fake):
+        env = {"PR_URL": "url", "PR_NUMBER": "1", "HEAD_SHA": "abc", "METHOD": "squash", "RUN_URL": "run-url",
+               "GITHUB_REPOSITORY": "o/r", "GITHUB_WORKFLOW": "CI", "FAKE_COMMENT_IDS": ""}
+        return self.run_step("Comment that the jobs passed", **dict(env, **fake))
+
+    def test_comments_before_the_merge(self):
+        r = self.comment()
+        self.assertEqual(r.returncode, 0, r.stderr)
+        (comment,) = self.made(r, "pr", "comment")
+        for text in ("<!-- dependabot-auto-merge -->", "`CI` workflow passed", "abc", "run-url"):
+            self.assertIn(text, comment[-1])
+        with open(os.path.join(WORKFLOWS, self.workflow), encoding="utf-8") as f:
+            text = f.read()
+        self.assertLess(text.index("- name: Comment that the jobs passed"), text.index("- name: Merge a safe update"))
+
+    def test_a_rerun_updates_its_comment(self):
+        r = self.comment(FAKE_COMMENT_IDS="7")
+        self.assertEqual((r.returncode, self.made(r, "pr", "comment")), (0, []), r.stderr)
+        self.assertEqual(self.made(r, "api", "-X", "PATCH")[0][3], "repos/o/r/issues/comments/7")
+
+    def test_a_failed_comment_does_not_stop_the_merge(self):
+        self.assertIn("        continue-on-error: true\n", step(self.workflow, "Comment that the jobs passed"))
+
+
+class BumpMergeTest(StepTest):
+    workflow = "bump-repos.yml"
+
+    def merge(self, *conclusions, **fake):
+        runs = [{"workflow_id": i, "event": "pull_request", "run_number": 1, "name": f"W{i}", "conclusion": c,
+                 "html_url": f"https://run/{i}"} for i, c in enumerate(conclusions)]
+        env = {"REPO": "o/r", "PR": "1", "BRANCH": "b", "METHOD": "squash", "WAIT_MINUTES": "1", "RUN_URL": "run-url",
+               "FAKE_RUNS": json.dumps({"workflow_runs": runs}), "FAKE_MERGED_BY": "open abc", "FAKE_COMMENT_IDS": ""}
+        r = self.run_step("Wait for the PR's workflow runs, then merge", **dict(env, **fake))
+        comments = self.made(r, "api", "repos/o/r/issues/1/comments")
+        return r, comments, self.made(r, "pr", "merge")
+
+    def test_comments_the_passed_runs_then_merges(self):
+        r, comments, merges = self.merge("success", "skipped")
+        self.assertEqual((r.returncode, len(comments), len(merges)), (0, 1, 1), r.stderr)
+        self.assertLess(r.calls.index(comments[0]), r.calls.index(merges[0]))
+        for text in ("<!-- bump-auto-merge:abc -->", "[W0](https://run/0) (pull_request): success", "W1", "run-url"):
+            self.assertIn(text, " ".join(comments[0]))
+        self.assertIn("abc", merges[0])
+
+    def test_a_rerun_does_not_comment_twice(self):
+        r, comments, merges = self.merge("success", FAKE_COMMENT_IDS="7")
+        self.assertEqual((r.returncode, comments, len(merges)), (0, [], 1), r.stderr)
+
+    def test_a_failed_comment_still_merges(self):
+        for fake in ({"FAKE_COMMENT_EXIT": "1"}, {"FAKE_LIST_EXIT": "1"}):
+            with self.subTest(fake=fake):
+                r, _, merges = self.merge("success", **fake)
+                self.assertEqual((r.returncode, len(merges)), (0, 1), r.stderr)
+                self.assertIn("::warning::", r.stdout)
+
+    def test_a_failed_run_neither_comments_nor_merges(self):
+        r, comments, merges = self.merge("success", "failure")
+        self.assertEqual((r.returncode, comments, merges), (1, [], []))
 
 
 class DispatchAfterMergeTest(StepTest):

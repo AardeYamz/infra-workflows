@@ -6,7 +6,8 @@ name: Bump repos
 #
 # With `auto-merge: true` the job then waits for the workflow runs on the head commit it opened (polled every 30 seconds
 # through the API, so no consumer runner is held) and merges once every run has finished green; a failed or cancelled run
-# leaves the PR open and fails this job. "Green" needs at least one successful run and the same all-green result on two
+# leaves the PR open and fails this job. Just before merging it comments on the PR with the runs that passed and the commit
+# tested (once per commit; a comment that cannot be posted is only a warning). "Green" needs at least one successful run and the same all-green result on two
 # polls in a row, 15 seconds apart, so a snapshot taken before the consumer's CI has queued is not mistaken for success. Checks that other apps post
 # without a workflow run are not seen. The merge uses the PAT, so the consumer's push workflows (deploys) run as usual.
 # There is no branch protection to lean on (`gh pr merge --auto` would merge on sight).
@@ -174,6 +175,7 @@ jobs:
           BRANCH: ${{ inputs.branch }}
           METHOD: ${{ inputs.merge-method }}
           WAIT_MINUTES: ${{ inputs.merge-timeout-minutes }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}/attempts/${{ github.run_attempt }}
         run: |
           case "$METHOD" in squash|merge|rebase) ;; *) echo "::error::merge-method must be squash, merge or rebase"; exit 1 ;; esac
           # PR state and merge try `gh` (GraphQL) first and fall back to REST when that fails (such as a spent GraphQL quota).
@@ -185,13 +187,13 @@ jobs:
               || gh api "repos/$REPO/pulls/$PR" --jq '"\(.state) \(.head.sha)"'
           }
           # Newest run of each workflow and event: a rerun or a newer run replaces a superseded one. Prints a verdict line
-          # (pass, fail or pending), then the failed runs.
+          # (pass, fail or pending), then the failed runs, or for a pass every run as a Markdown list.
           ci_state() {  # $1 = head sha
             gh api "repos/$REPO/actions/runs?head_sha=$1&per_page=100" --jq "
               [.workflow_runs | group_by([.workflow_id, .event])[] | max_by(.run_number)]
               | [.[] | select(.conclusion | IN($bad))] as \$failed
               | if (\$failed | length) > 0 then \"fail\", (\$failed[] | \"  \\(.name): \\(.conclusion)\")
-                elif all(.[]; .conclusion | IN(\"success\", \"neutral\", \"skipped\")) and any(.[]; .conclusion == \"success\") then \"pass\"
+                elif all(.[]; .conclusion | IN(\"success\", \"neutral\", \"skipped\")) and any(.[]; .conclusion == \"success\") then \"pass\", (.[] | \"- [\(.name)](\(.html_url)) (\(.event)): \(.conclusion)\")
                 else \"pending\" end"
           }
           # Prints the last API error and gives up if the token is not allowed to make the call: waiting cannot fix that.
@@ -201,6 +203,15 @@ jobs:
               echo "::error::$REPO#$PR: the token lacks a permission (see the call above); leaving the PR open."
               exit 1
             fi
+          }
+          comment_passed() {  # $1 = head sha, $2 = the runs as a Markdown list
+            local marker="<!-- bump-auto-merge:$1 -->" seen body
+            # A re-run must not comment twice on one commit.
+            seen=$(gh api --paginate "repos/$REPO/issues/$PR/comments" --jq ".[] | select(.body | startswith(\"$marker\")) | .id") || return
+            [ -z "$seen" ] || return 0
+            body=$(printf '%s\n' "$marker" "✅ **All workflow runs passed, merging automatically** ($METHOD)." "" "$2" "" \
+              "- Commit tested: $1" "- Merging from: [this workflow run]($RUN_URL)")
+            gh api "repos/$REPO/issues/$PR/comments" -f body="$body" --silent
           }
           merge_pr() {  # $1 = head sha
             gh pr merge "$PR" -R "$REPO" "--$METHOD" --match-head-commit "$1" --delete-branch 2>/dev/null && return
@@ -226,6 +237,7 @@ jobs:
             # Green: at least one run, all finished well, the same head commit on two polls in a row.
             if [ "$verdict" = pass ]; then
               if [ "$green_sha" = "$sha" ]; then
+                comment_passed "$sha" "${ci#*$'\n'}" || echo "::warning::$REPO#$PR: could not comment before merging."
                 merge_pr "$sha"
                 echo "Merged $REPO#$PR at $sha" >> "$GITHUB_STEP_SUMMARY"
                 exit 0
