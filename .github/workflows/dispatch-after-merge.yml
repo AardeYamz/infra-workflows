@@ -13,6 +13,7 @@ name: Dispatch after merge
 #       # !cancelled(): still deploy when the merge happened but a later step of auto-merge failed.
 #       if: ${{ !cancelled() && needs.auto-merge.outputs.merged == 'true' }}
 #       permissions:
+#         contents: read   # without it the caller's whole run fails at startup
 #         actions: write
 #       uses: AardeYamz/infra-workflows/.github/workflows/dispatch-after-merge.yml@<sha> # <tag>
 #       with:
