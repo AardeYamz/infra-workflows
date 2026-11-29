@@ -1,35 +1,35 @@
 name: Dependabot auto-merge
 
-# Merges the Dependabot PRs that are safe by default, once the PR's own checks have passed:
+# Merges the Dependabot PRs that are safe by default:
 #   - any patch or minor version bump
 #   - a major bump of a dev-only dependency
-# A major bump of a production dependency is left for review. With no branch protection, `gh pr merge --auto` would merge
-# on sight, even into a failing build, so this polls the PR's checks instead (`gh pr checks --watch` would wait on this
-# job itself) and requires the `required-workflow` checks to have been reported, so an early all-green snapshot taken
-# before CI starts is not mistaken for success.
+# A major bump of a production dependency is left for review.
 #
-# The caller must use pull_request_target: GitHub gives pull_request runs from Dependabot a read-only token. That is safe
-# here because nothing from the PR head is checked out or run; the job only reads PR metadata and calls `gh pr merge`.
-# Caller:
-#   on: # zizmor: ignore[dangerous-triggers]
-#     pull_request_target:
-#       branches: [main]
+# Call it from the CI workflow, after the job that must pass:
+#   on: pull_request
 #   jobs:
 #     auto-merge:
-#       if: github.event.pull_request.user.login == 'dependabot[bot]'
+#       needs: ci
+#       if: >-
+#         github.event_name == 'pull_request' && github.event.pull_request.user.login == 'dependabot[bot]'
+#         && github.event.pull_request.base.ref == 'main'
 #       permissions:
 #         contents: write
 #         pull-requests: write
 #       uses: AardeYamz/infra-workflows/.github/workflows/dependabot-auto-merge.yml@<sha> # <tag>
-#       with:
-#         required-workflow: Build & Test
+# It then merges at once, and only the commit CI ran on. Other workflows' checks are not waited for. A `permissions:`
+# block gives a Dependabot pull_request run a write token; keep it on this job only.
+#
+# `required-workflow` is the older way, from a separate pull_request_target caller: it polls the PR's checks until that
+# workflow has passed. Avoid it: the waiting job holds a self-hosted runner that CI may need, and in a private repo the
+# job token granted here appears unable to read the checks, so it times out (#10).
 on:
   workflow_call:
     inputs:
       required-workflow:
-        description: Name of the workflow whose checks must be reported (and pass) before merging.
+        description: Wait for this workflow's checks before merging. Leave empty when the calling job `needs:` CI.
         type: string
-        required: true
+        default: ''
       merge-method:
         description: squash, merge or rebase.
         type: string
@@ -60,8 +60,23 @@ jobs:
         with:
           github-token: ${{ github.token }}
 
+      - name: Merge a safe update that passed CI
+        if: >-
+          inputs.required-workflow == '' &&
+          (steps.metadata.outputs.update-type != 'version-update:semver-major' || steps.metadata.outputs.dependency-type == 'direct:development')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          METHOD: ${{ inputs.merge-method }}
+        run: |
+          case "$METHOD" in squash|merge|rebase) ;; *) echo "::error::merge-method must be squash, merge or rebase"; exit 1 ;; esac
+          gh pr merge "--$METHOD" --match-head-commit "$HEAD_SHA" "$PR_URL"
+
       - name: Wait for CI, then merge safe updates
-        if: steps.metadata.outputs.update-type != 'version-update:semver-major' || steps.metadata.outputs.dependency-type == 'direct:development'
+        if: >-
+          inputs.required-workflow != '' &&
+          (steps.metadata.outputs.update-type != 'version-update:semver-major' || steps.metadata.outputs.dependency-type == 'direct:development')
         env:
           GH_TOKEN: ${{ github.token }}
           PR_URL: ${{ github.event.pull_request.html_url }}
