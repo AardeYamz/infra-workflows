@@ -3,8 +3,9 @@ name: Dependabot auto-merge
 # Merges the Dependabot PRs that are safe by default:
 #   - any patch or minor version bump
 #   - a major bump of a dev-only dependency
-# A major bump of a production dependency is left for review. After a merge, GitHub Actions comments on the PR with
-# what passed, what was updated, the commit tested and a link to the run. The merge starts no `push` workflows; to
+# A major bump of a production dependency is left for review. Before merging after CI, GitHub Actions comments on the PR
+# that the jobs passed; after the merge it updates that comment with what passed, what was updated, the commit tested and a
+# link to the run (the polling mode below only comments after the merge). The merge starts no `push` workflows; to
 # deploy after it, add a job that calls dispatch-after-merge.yml when the `merged` output is 'true' (see its header).
 #
 # Call it from the CI workflow, after the job that must pass:
@@ -67,6 +68,34 @@ jobs:
         uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98 # v3.1.0
         with:
           github-token: ${{ github.token }}
+
+      # Only a notice: a comment that cannot be posted does not stop the merge.
+      - name: Comment that the jobs passed
+        if: >-
+          inputs.required-workflow == '' &&
+          (steps.metadata.outputs.update-type != 'version-update:semver-major' || steps.metadata.outputs.dependency-type == 'direct:development')
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          METHOD: ${{ inputs.merge-method }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}/attempts/${{ github.run_attempt }}
+        run: |
+          marker='<!-- dependabot-auto-merge -->'
+          seen=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/comments" \
+            --jq ".[] | select(.user.login == \"github-actions[bot]\" and (.body | startswith(\"$marker\"))) | .id")
+          body=$(printf '%s\n' "$marker" \
+            "✅ **The jobs it waits for in the \`$GITHUB_WORKFLOW\` workflow passed, merging automatically** ($METHOD)." \
+            "" \
+            "- Commit tested: $HEAD_SHA" \
+            "- Merging from: [this workflow run]($RUN_URL)")
+          if [ -n "$seen" ]; then
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/comments/${seen%%$'\n'*}" -f body="$body" --silent
+          else
+            gh pr comment "$PR_URL" --body "$body"
+          fi
 
       - name: Merge a safe update that passed CI
         id: merge-after-ci
@@ -135,11 +164,10 @@ jobs:
           fi
           # Set before commenting, so that a failed comment still lets the caller deploy.
           echo 'merged=true' >> "$GITHUB_OUTPUT"
-          # A re-run must not comment twice.
+          # Updates the comment made before the merge (or by an earlier attempt) instead of adding another.
           marker='<!-- dependabot-auto-merge -->'
           seen=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/comments" \
             --jq ".[] | select(.user.login == \"github-actions[bot]\" and (.body | startswith(\"$marker\"))) | .id")
-          [ -z "$seen" ] || exit 0
           if [ -n "$REQUIRED" ]; then
             passed="All checks passed or were skipped, including the \`$REQUIRED\` workflow."
           else
@@ -153,4 +181,8 @@ jobs:
             "- Update type: \`${UPDATE_TYPE:-unknown}\`" \
             "- Commit tested: $HEAD_SHA" \
             "- Merged by: [this workflow run]($RUN_URL)")
-          gh pr comment "$PR_URL" --body "$body"
+          if [ -n "$seen" ]; then
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/comments/${seen%%$'\n'*}" -f body="$body" --silent
+          else
+            gh pr comment "$PR_URL" --body "$body"
+          fi
