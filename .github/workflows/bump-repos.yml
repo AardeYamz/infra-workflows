@@ -4,10 +4,10 @@ name: Bump repos
 # run updates the open PR instead of opening another). PRs are merged only with `auto-merge` (below). A repo where the command changes nothing gets
 # no PR. Used for "repin the shared workflows" (this repo's bump-consumers.yml) and "pin the newest theme" (yl-theme).
 #
-# With `auto-merge: true` the job then waits for the workflow runs on the head commit it opened (polled once a minute
+# With `auto-merge: true` the job then waits for the workflow runs on the head commit it opened (polled every 30 seconds
 # through the API, so no consumer runner is held) and merges once every run has finished green; a failed or cancelled run
-# leaves the PR open and fails this job. "Green" needs at least one run and the same all-green result on two polls in a
-# row, so a snapshot taken before the consumer's CI has queued is not mistaken for success. Checks that other apps post
+# leaves the PR open and fails this job. "Green" needs at least one successful run and the same all-green result on two
+# polls in a row, 15 seconds apart, so a snapshot taken before the consumer's CI has queued is not mistaken for success. Checks that other apps post
 # without a workflow run are not seen. The merge uses the PAT, so the consumer's push workflows (deploys) run as usual.
 # There is no branch protection to lean on (`gh pr merge --auto` would merge on sight).
 #
@@ -168,7 +168,7 @@ jobs:
               [.workflow_runs | group_by([.workflow_id, .event])[] | max_by(.run_number)]
               | [.[] | select(.conclusion | IN($bad))] as \$failed
               | if (\$failed | length) > 0 then \"fail\", (\$failed[] | \"  \\(.name): \\(.conclusion)\")
-                elif length > 0 and all(.[]; .conclusion | IN(\"success\", \"neutral\", \"skipped\")) then \"pass\"
+                elif all(.[]; .conclusion | IN(\"success\", \"neutral\", \"skipped\")) and any(.[]; .conclusion == \"success\") then \"pass\"
                 else \"pending\" end"
           }
           # Prints the last API error and gives up if the token is not allowed to make the call: waiting cannot fix that.
@@ -184,10 +184,12 @@ jobs:
             gh api -X PUT "repos/$REPO/pulls/$PR/merge" -f merge_method="$METHOD" -f sha="$1" --silent
             gh api -X DELETE "repos/$REPO/git/refs/heads/$BRANCH" --silent || true
           }
-          tries=$(( WAIT_MINUTES > 120 ? 120 : WAIT_MINUTES ))
+          deadline=$(( SECONDS + 60 * (WAIT_MINUTES > 120 ? 120 : WAIT_MINUTES) ))
           green_sha=''
-          for _ in $(seq 1 "$tries"); do
-            sleep 60
+          pause=30
+          while [ "$SECONDS" -lt "$deadline" ]; do
+            sleep "$pause"
+            pause=30
             read -r pr_state sha < <(pr_info 2>"$RUNNER_TEMP/api.err" || true)
             [ -n "${sha:-}" ] || { api_error; continue; }
             [ "$pr_state" = open ] || { echo "PR is $pr_state; nothing to merge."; exit 0; }
@@ -205,7 +207,8 @@ jobs:
                 echo "Merged $REPO#$PR at $sha" >> "$GITHUB_STEP_SUMMARY"
                 exit 0
               fi
-              green_sha=$sha  # confirm on the next poll
+              green_sha=$sha  # confirm shortly
+              pause=15
             else
               green_sha=''
             fi
