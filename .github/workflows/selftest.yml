@@ -43,6 +43,7 @@ jobs:
     uses: ./.github/workflows/diagram-lint.yml
     with:
       d2: true
+      changed-only: false   # test the linting itself, whatever the PR changes
 
   zizmor:
     permissions:
