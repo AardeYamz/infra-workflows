@@ -109,8 +109,8 @@ All private except v3.yannislam.org. Adding one: add its caller, then add it to 
 
 | Repo | Calls |
 |---|---|
-| [yl-37-bestick-rd](https://github.com/AardeYamz/yl-37-bestick-rd) | `actionlint`, `diagram-lint`, `preview-build`, `preview-deploy`, `sync-prs` |
-| [lam-yan-lik](https://github.com/AardeYamz/lam-yan-lik), [yl-timeline](https://github.com/AardeYamz/yl-timeline), [yl-trips](https://github.com/AardeYamz/yl-trips) | `actionlint`, `dependabot-auto-merge`, `diagram-lint`, `preview-build`, `preview-deploy`, `sync-prs` |
+| [yl-37-bestick-rd](https://github.com/AardeYamz/yl-37-bestick-rd) | `actionlint`, `dependabot-auto-merge`, `diagram-lint`, `dispatch-after-merge`, `preview-build`, `preview-deploy`, `sync-prs` |
+| [lam-yan-lik](https://github.com/AardeYamz/lam-yan-lik), [yl-timeline](https://github.com/AardeYamz/yl-timeline), [yl-trips](https://github.com/AardeYamz/yl-trips) | `actionlint`, `dependabot-auto-merge`, `diagram-lint`, `dispatch-after-merge`, `preview-build`, `preview-deploy`, `sync-prs` |
 | [v3.yannislam.org](https://github.com/AardeYamz/v3.yannislam.org) | `actionlint`, `dependabot-auto-merge`, `dependency-review`, `diagram-lint`, `preview-build`, `preview-deploy`, `sync-prs`, `zizmor` |
 | [yl-theme](https://github.com/AardeYamz/yl-theme) | `actionlint`, `dependabot-auto-merge`, `diagram-lint`, `sync-prs` |
 | [infra-sites](https://github.com/AardeYamz/infra-sites) | `actionlint`, `dependabot-auto-merge`, `diagram-lint`, `zizmor` |
