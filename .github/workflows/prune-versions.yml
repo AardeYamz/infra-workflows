@@ -125,9 +125,15 @@ jobs:
           # Every version a consumer still mentions, on its default branch or an open PR's head. Fails if one cannot be read.
           scan=$(mktemp -d)
           repos=$(jq -r '.[]' <<< "$CONSUMERS")  # a plain assignment, so a bad list fails the step
+          # The PAT goes in an auth header through the environment, not in the URL, so it never lands on a command line.
+          if [ -n "$PAT" ]; then
+            auth=$(printf 'x-access-token:%s' "$PAT" | base64 -w0)
+            echo "::add-mask::$auth"
+            export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="http.https://github.com/.extraheader"
+            export GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $auth"
+          fi
           for repo in $repos; do
             url="https://github.com/$OWNER/$repo.git"
-            [ -z "$PAT" ] || url="https://x-access-token:$PAT@github.com/$OWNER/$repo.git"
             git init -q "$scan/$repo"
             refs=(HEAD)
             prs=$(gh pr list -R "$OWNER/$repo" --state open --limit 200 --json number --jq '.[].number')

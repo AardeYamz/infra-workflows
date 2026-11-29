@@ -90,9 +90,11 @@ jobs:
           until_ms=$now_ms
           : > deployments.jsonl
           # Newest first; each page's `pagination.next` is the `until` for the next one. Stop when a page is short or exhausted.
+          # The token goes to curl from a file (RUNNER_TEMP is deleted after the job), never on its command line.
+          (umask 077; printf 'Authorization: Bearer %s\n' "$VERCEL_TOKEN" > "$RUNNER_TEMP/vercel-auth.h")
           for _ in $(seq 1 50); do
             args=(--get --silent --show-error --fail-with-body
-              -H "Authorization: Bearer $VERCEL_TOKEN"
+              -H @"$RUNNER_TEMP/vercel-auth.h"
               --data-urlencode "teamId=$TEAM_ID"
               --data-urlencode "since=$since"
               --data-urlencode "until=$until_ms"
