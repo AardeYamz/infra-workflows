@@ -9,9 +9,11 @@ name: Bump consumers
 # that repo's matrix job. Floating tags (v1) are ignored; only full 40-character SHA pins are rewritten.
 #
 # The repos come from repos.json in the private AardeYamz/dev-repos (every repo except this one).
-# Needs the secret CONSUMER_PAT: a fine-grained token with Contents read on dev-repos and, on the repos listed there,
-# Contents, Pull requests and Workflows write plus Actions read.
-# GITHUB_TOKEN cannot reach other repos, and PRs it opened would not start their CI.
+# Tokens come from the AardeYamz automation GitHub App (variable APP_CLIENT_ID, secret APP_PRIVATE_KEY): one-hour tokens, each
+# limited to one repo and what is needed there (Contents read on dev-repos; Contents, Pull requests and Workflows write plus
+# Actions read on each consumer). Until the App is set up, the secret CONSUMER_PAT (a fine-grained token with those
+# permissions) is used instead. GITHUB_TOKEN cannot reach other repos, and PRs it opened would not start their CI.
+# Only a tag whose commit is on main is bumped to, so a tag pushed from a branch cannot reach the consumers.
 on:
   push:
     tags: ['v[0-9]+.[0-9]+.[0-9]+']
@@ -42,11 +44,21 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - name: Mint a token to read the repo list
+        id: app
+        if: vars.APP_CLIENT_ID != ''
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.APP_CLIENT_ID }}
+          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: dev-repos
+          permission-contents: read
       - name: Get the repo list
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: AardeYamz/dev-repos
-          token: ${{ secrets.CONSUMER_PAT }}
+          token: ${{ steps.app.outputs.token || secrets.CONSUMER_PAT }}
           path: list
           sparse-checkout: repos.json
           sparse-checkout-cone-mode: false
@@ -62,11 +74,14 @@ jobs:
           [ -n "$tag" ] || { [ "$REF_TYPE" = tag ] && tag="$REF_NAME"; } \
             || tag=$(git tag --list 'v[0-9]*.[0-9]*.[0-9]*' --sort=-v:refname | head -n1)
           sha=$(git rev-parse "refs/tags/$tag^{commit}")
+          git merge-base --is-ancestor "$sha" origin/main \
+            || { echo "::error::$tag ($sha) is not on main: only released commits are bumped to."; exit 1; }
           {
             echo "tag=$tag"
             echo "sha=$sha"
-            # Every listed repo but this one, whatever it is called now. One line: a step output can't span lines.
-            echo "repos=$(jq -c --arg self "$SELF" 'map(select(.repo != $self))' list/repos.json)"
+            # Every listed repo but this one, whatever it is called now. One line: a step output can't span lines. Names
+            # only: this repo's logs are public, and the rest of repos.json (runner sizing) is not theirs to show.
+            echo "repos=$(jq -c --arg self "$SELF" 'map(select(.repo != $self) | {repo})' list/repos.json)"
           } >> "$GITHUB_OUTPUT"
           echo "Bumping consumers to $tag ($sha)" >> "$GITHUB_STEP_SUMMARY"
 
@@ -102,5 +117,7 @@ jobs:
         "ALLOW_OLDER": "${{ inputs.allow-older == true }}"}
       repos: ${{ needs.release.outputs.repos }}
       auto-merge: true
+      app-client-id: ${{ vars.APP_CLIENT_ID }}
     secrets:
       consumer-pat: ${{ secrets.CONSUMER_PAT }}
+      app-private-key: ${{ secrets.APP_PRIVATE_KEY }}

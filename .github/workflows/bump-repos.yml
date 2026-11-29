@@ -28,8 +28,10 @@ name: Bump repos
 #           [{"repo": "trips", "runtime": "python", "cmd": "python scripts/theme.py --bump", "paths": "theme.json"},
 #            {"repo": "lam-yan-lik", "runtime": "node", "cmd": "node tools/theme.js --bump", "paths": "theme.json",
 #             "notes": "Check the preview before merging."}]
+#         app-client-id: ${{ vars.APP_CLIENT_ID }}      # a GitHub App installed on the repos: a one-hour token per repo
 #       secrets:
-#         consumer-pat: ${{ secrets.CONSUMER_PAT }}
+#         app-private-key: ${{ secrets.APP_PRIVATE_KEY }}
+#         consumer-pat: ${{ secrets.CONSUMER_PAT }}     # or a fine-grained PAT, used when app-client-id is empty
 #
 # Each entry: repo (name under the owner), and optionally cmd (run in the checkout) and paths (space-separated, what to commit)
 # when they differ from the `cmd` and `paths` inputs, runtime (node, python or empty) and notes (appended to the PR body). `env` is a JSON object of extra environment for every cmd.
@@ -76,6 +78,10 @@ on:
         description: How long to wait for a PR's checks before giving up, in minutes (with auto-merge, at most 120).
         type: number
         default: 60
+      app-client-id:
+        description: Client ID of a GitHub App installed on the listed repos. With secret app-private-key, each repo gets a one-hour token limited to it (Contents, Pull requests and Workflows write, Actions read) instead of consumer-pat.
+        type: string
+        default: ''
       owner:
         description: Owner of the listed repos. Empty means this repo's owner.
         type: string
@@ -85,9 +91,12 @@ on:
         type: string
         default: ''
     secrets:
+      app-private-key:
+        description: Private key of the app-client-id App.
+        required: false
       consumer-pat:
-        description: Fine-grained token with Contents and Pull requests write on the listed repos (plus Actions read for auto-merge).
-        required: true
+        description: Fine-grained token with Contents and Pull requests write on the listed repos (plus Actions read for auto-merge). Used when app-client-id is empty.
+        required: false
 
 permissions:
   contents: read
@@ -101,10 +110,24 @@ jobs:
       matrix:
         entry: ${{ fromJSON(inputs.repos) }}
     steps:
+      - name: Mint a token for this repo
+        id: app
+        if: inputs.app-client-id != ''
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ inputs.app-client-id }}
+          private-key: ${{ secrets.app-private-key }}
+          owner: ${{ inputs.owner || github.repository_owner }}
+          repositories: ${{ matrix.entry.repo }}
+          permission-contents: write
+          permission-pull-requests: write
+          permission-workflows: write
+          permission-actions: read          # the PR's workflow runs, for auto-merge
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: ${{ inputs.owner || github.repository_owner }}/${{ matrix.entry.repo }}
-          token: ${{ secrets.consumer-pat }}
+          token: ${{ steps.app.outputs.token || secrets.consumer-pat }}
           persist-credentials: false
 
       - if: matrix.entry.runtime == 'node'
@@ -130,7 +153,7 @@ jobs:
       - id: pr
         uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1 # v8.1.3
         with:
-          token: ${{ secrets.consumer-pat }}
+          token: ${{ steps.app.outputs.token || secrets.consumer-pat }}
           branch: ${{ inputs.branch }}
           add-paths: ${{ matrix.entry.paths || inputs.paths }}
           commit-message: ${{ inputs.title }}
@@ -145,7 +168,7 @@ jobs:
       - name: Wait for the PR's workflow runs, then merge
         if: inputs.auto-merge && steps.pr.outputs.pull-request-number != '' && steps.pr.outputs.pull-request-operation != 'closed'
         env:
-          GH_TOKEN: ${{ secrets.consumer-pat }}
+          GH_TOKEN: ${{ steps.app.outputs.token || secrets.consumer-pat }}
           REPO: ${{ inputs.owner || github.repository_owner }}/${{ matrix.entry.repo }}
           PR: ${{ steps.pr.outputs.pull-request-number }}
           BRANCH: ${{ inputs.branch }}
@@ -175,7 +198,7 @@ jobs:
           api_error() {
             cat "$RUNNER_TEMP/api.err" >&2
             if grep -q 'Resource not accessible' "$RUNNER_TEMP/api.err"; then
-              echo "::error::$REPO#$PR: CONSUMER_PAT lacks a permission (see the call above); leaving the PR open."
+              echo "::error::$REPO#$PR: the token lacks a permission (see the call above); leaving the PR open."
               exit 1
             fi
           }
