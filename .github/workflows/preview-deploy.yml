@@ -184,12 +184,14 @@ jobs:
         if: inputs.main-build != '' && inputs.install != ''
         env:
           INSTALL: ${{ inputs.install }}
+          GH_TOKEN: ''   # dependencies run here; they get no token (the job-level one comments on PRs)
         run: eval "$INSTALL"
 
       - name: Build the default branch
         if: inputs.main-build != ''
         env:
           BUILD: ${{ inputs.main-build }}
+          GH_TOKEN: ''
         run: eval "$BUILD"
 
       - name: Stage site/
@@ -206,6 +208,12 @@ jobs:
           while read -r n sha id; do
             dir="site/${PR_PATH//\{n\}/$n}"
             gh api "repos/$GH_REPO/actions/artifacts/$id/zip" > "$RUNNER_TEMP/pr.zip"
+            # A symlink in a PR's build could point the deploy at files outside site/ (such as /proc/self/environ, which
+            # holds the deploy token once the deploy runs), so an artifact holding one is refused.
+            if zipinfo "$RUNNER_TEMP/pr.zip" | grep -q '^l'; then
+              echo "::error::Artifact $id for PR #$n contains a symlink; not staged."
+              continue
+            fi
             mkdir -p "$dir"; unzip -q -o "$RUNNER_TEMP/pr.zip" -d "$dir"
             test -f "$dir/index.html" || { echo "::warning::Artifact $id for PR #$n has no index.html"; rm -rf "$dir"; }
           done < "$RUNNER_TEMP/staged.txt"
