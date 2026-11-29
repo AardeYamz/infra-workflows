@@ -11,7 +11,9 @@ name: Prune versions
 # deleted directly, but when `dir` is set only for versions whose folder is already gone from the default branch, so a tag
 # outlives its folder until that PR is merged. `dry-run` reports what would go and changes nothing.
 #
-# Secret consumer-pat: a fine-grained token with Contents read on the consumers (and Pull requests write on this repo, so the
+# Tokens: a GitHub App (input app-client-id, secret app-private-key) installed on this repo and the consumers. One one-hour token
+# only reads the consumers; another, minted only when there is a PR to open, writes only this repo. Without app-client-id, the
+# secret consumer-pat is used: a fine-grained token with Contents read on the consumers (and Pull requests write on this repo, so the
 # PR it opens starts the caller's CI; without it the PR is opened with GITHUB_TOKEN and its checks do not run).
 #
 # Caller:
@@ -31,8 +33,9 @@ name: Prune versions
 #         index: public/versions.json
 #         tags: true
 #         consumers: '["37-bestick-rd", "lam-yan-lik", "personal-timeline"]'
+#         app-client-id: ${{ vars.APP_CLIENT_ID }}
 #       secrets:
-#         consumer-pat: ${{ secrets.CONSUMER_PAT }}
+#         app-private-key: ${{ secrets.APP_PRIVATE_KEY }}
 on:
   workflow_call:
     inputs:
@@ -60,6 +63,10 @@ on:
         description: JSON array of repo names (under the owner) whose mentions of a version keep it.
         type: string
         default: '[]'
+      app-client-id:
+        description: Client ID of a GitHub App installed on this repo and the consumers. With secret app-private-key, used instead of consumer-pat.
+        type: string
+        default: ''
       owner:
         description: Owner of the consumers. Empty means this repo's owner.
         type: string
@@ -77,8 +84,11 @@ on:
         type: string
         default: ''
     secrets:
+      app-private-key:
+        description: Private key of the app-client-id App.
+        required: false
       consumer-pat:
-        description: Fine-grained token with Contents read on the consumers and Pull requests write on this repo.
+        description: Fine-grained token with Contents read on the consumers and Pull requests write on this repo. Used when app-client-id is empty.
         required: false
 
 permissions:
@@ -98,6 +108,27 @@ jobs:
           fetch-tags: true
           persist-credentials: false
 
+      # Never mint with an empty list: that would cover every repo the App is installed on.
+      - name: List the consumers
+        id: consumers
+        env:
+          CONSUMERS: ${{ inputs.consumers }}
+        run: |
+          list=$(jq -r 'join(",")' <<< "$CONSUMERS")
+          echo "list=$list" >> "$GITHUB_OUTPUT"
+
+      - name: Mint a token that reads the consumers
+        id: read
+        if: inputs.app-client-id != '' && steps.consumers.outputs.list != ''
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ inputs.app-client-id }}
+          private-key: ${{ secrets.app-private-key }}
+          owner: ${{ inputs.owner || github.repository_owner }}
+          repositories: ${{ steps.consumers.outputs.list }}
+          permission-contents: read
+          permission-pull-requests: read
+
       - name: Decide what goes
         id: plan
         env:
@@ -108,8 +139,8 @@ jobs:
           PATTERN: ${{ inputs.pattern }}
           CONSUMERS: ${{ inputs.consumers }}
           OWNER: ${{ inputs.owner || github.repository_owner }}
-          PAT: ${{ secrets.consumer-pat }}
-          GH_TOKEN: ${{ secrets.consumer-pat || github.token }}
+          PAT: ${{ steps.read.outputs.token || secrets.consumer-pat }}
+          GH_TOKEN: ${{ steps.read.outputs.token || secrets.consumer-pat || github.token }}
         run: |
           set -euo pipefail
           [ "$KEEP" -ge 1 ] || { echo "::error::keep must be at least 1"; exit 1; }
@@ -125,7 +156,7 @@ jobs:
           # Every version a consumer still mentions, on its default branch or an open PR's head. Fails if one cannot be read.
           scan=$(mktemp -d)
           repos=$(jq -r '.[]' <<< "$CONSUMERS")  # a plain assignment, so a bad list fails the step
-          # The PAT goes in an auth header through the environment, not in the URL, so it never lands on a command line.
+          # The token goes in an auth header through the environment, not in the URL, so it never lands on a command line.
           if [ -n "$PAT" ]; then
             auth=$(printf 'x-access-token:%s' "$PAT" | base64 -w0)
             echo "::add-mask::$auth"
@@ -177,10 +208,22 @@ jobs:
           fi
           echo "gone=${gone[*]}" >> "$GITHUB_OUTPUT"
 
+      - name: Mint a token that opens the PR
+        id: write
+        if: inputs.app-client-id != '' && inputs.dir != '' && steps.folders.outputs.gone != '' && !inputs.dry-run
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ inputs.app-client-id }}
+          private-key: ${{ secrets.app-private-key }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+          permission-contents: write
+          permission-pull-requests: write
+
       - if: inputs.dir != '' && steps.folders.outputs.gone != '' && !inputs.dry-run
         uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1 # v8.1.3
         with:
-          token: ${{ secrets.consumer-pat || github.token }}
+          token: ${{ steps.write.outputs.token || secrets.consumer-pat || github.token }}
           branch: ${{ inputs.branch }}
           add-paths: |
             ${{ inputs.dir }}
