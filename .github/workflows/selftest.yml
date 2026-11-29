@@ -71,7 +71,7 @@ jobs:
       contents: read
     uses: ./.github/workflows/dependency-review.yml
 
-  # The one-entry-point template, with only the test job on: the others are called above on their own.
+  # The one-entry-point template: its combined lint job and its test jobs.
   ci:
     permissions:
       contents: read
@@ -80,9 +80,8 @@ jobs:
       actions: read
     uses: ./.github/workflows/ci.yml
     with:
-      diagrams: false
-      workflow-lint: false
-      zizmor: false
+      d2: true
+      zizmor-advanced-security: false   # the `zizmor` job above uploads the SARIF
       node-version: 24
       test: node --version
       # Two parallel test jobs (ci / tests (node), ci / tests (shell)) to exercise the matrix and the gate.
