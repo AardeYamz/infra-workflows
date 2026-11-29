@@ -20,7 +20,7 @@ name: Vercel deploy budget
 #     budget:
 #       permissions:
 #         contents: read
-#       uses: AardeYamz/workflows/.github/workflows/vercel-deploy-budget.yml@<sha> # <tag>
+#       uses: AardeYamz/infra-workflows/.github/workflows/vercel-deploy-budget.yml@<sha> # <tag>
 #       with:
 #         team-id: team_xxxxxxxxxxxxxxxxxxxxxxxx
 #       secrets:

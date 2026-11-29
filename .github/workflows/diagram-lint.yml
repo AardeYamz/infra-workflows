@@ -4,7 +4,7 @@ name: Diagram lint
 # Caller (after copying, pin the SHA of the release you want):
 #   jobs:
 #     diagrams:
-#       uses: AardeYamz/workflows/.github/workflows/diagram-lint.yml@<sha> # <tag>
+#       uses: AardeYamz/infra-workflows/.github/workflows/diagram-lint.yml@<sha> # <tag>
 #       with:
 #         d2: true
 # The linters are pinned below by SHA; bump them here, once, when mermaid-lint/ or d2-lint/ change.
@@ -36,7 +36,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: AardeYamz/workflows/mermaid-lint@5fd26095ad2ee2a5c6cc333e3ba85ffdb8da130f # 5fd2609 (initial import)
+      - uses: AardeYamz/infra-workflows/mermaid-lint@5fd26095ad2ee2a5c6cc333e3ba85ffdb8da130f # 5fd2609 (initial import)
 
   d2:
     if: inputs.d2
@@ -46,4 +46,4 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: AardeYamz/workflows/d2-lint@5fd26095ad2ee2a5c6cc333e3ba85ffdb8da130f # 5fd2609 (initial import)
+      - uses: AardeYamz/infra-workflows/d2-lint@5fd26095ad2ee2a5c6cc333e3ba85ffdb8da130f # 5fd2609 (initial import)

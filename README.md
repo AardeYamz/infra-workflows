@@ -1,9 +1,9 @@
-# workflows
+# infra-workflows
 
-[![Self-test](https://github.com/AardeYamz/workflows/actions/workflows/selftest.yml/badge.svg)](https://github.com/AardeYamz/workflows/actions/workflows/selftest.yml)
-[![Release](https://img.shields.io/github/v/release/AardeYamz/workflows?sort=semver&logo=github)](https://github.com/AardeYamz/workflows/releases/latest)
-[![Bump consumers](https://github.com/AardeYamz/workflows/actions/workflows/bump-consumers.yml/badge.svg)](https://github.com/AardeYamz/workflows/actions/workflows/bump-consumers.yml)
-[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/AardeYamz/workflows/badge)](https://scorecard.dev/viewer/?uri=github.com/AardeYamz/workflows)
+[![Self-test](https://github.com/AardeYamz/infra-workflows/actions/workflows/selftest.yml/badge.svg)](https://github.com/AardeYamz/infra-workflows/actions/workflows/selftest.yml)
+[![Release](https://img.shields.io/github/v/release/AardeYamz/infra-workflows?sort=semver&logo=github)](https://github.com/AardeYamz/infra-workflows/releases/latest)
+[![Bump consumers](https://github.com/AardeYamz/infra-workflows/actions/workflows/bump-consumers.yml/badge.svg)](https://github.com/AardeYamz/infra-workflows/actions/workflows/bump-consumers.yml)
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/AardeYamz/infra-workflows/badge)](https://scorecard.dev/viewer/?uri=github.com/AardeYamz/infra-workflows)
 [![zizmor](https://img.shields.io/badge/workflows-zizmor-6E40C9)](https://docs.zizmor.sh)
 [![Mermaid](https://img.shields.io/badge/Mermaid-12.3-FF3670?logo=mermaid&logoColor=white)](https://mermaid.js.org)
 [![D2](https://img.shields.io/badge/D2.js-0.1-2A2A72)](https://www.npmjs.com/package/@terrastruct/d2)
@@ -19,7 +19,7 @@ Public on purpose: a public repo can't use a private repo's workflows. Keep it f
 
 ```mermaid
 flowchart LR
-    subgraph here["AardeYamz/workflows"]
+    subgraph here["AardeYamz/infra-workflows"]
         pr["PR"] -->|"Self-test passes"| merge["merge to main"]
         merge --> rel["release.yml: tag vX.Y.Z, release, move v1"]
         rel -->|"dispatch"| bump["bump-consumers.yml"]
@@ -31,7 +31,7 @@ flowchart LR
 
 1. A PR here runs [`selftest.yml`](.github/workflows/selftest.yml): the linters from source, their broken-diagram fixtures, and the templates at the PR's commit.
 2. Merging releases it: [`release.yml`](.github/workflows/release.yml) tags the next `vX.Y.Z` (patch by default, minor when the merge adds a new workflow file under `.github/workflows/`; label the PR `release:minor`, `release:major` or `release:skip`), creates a release and moves `v1`. Merges touching only Markdown, `LICENSE`, the ruleset or `repos.json` release nothing. **Run workflow** on Release does it by hand.
-3. It then dispatches [`bump-consumers.yml`](.github/workflows/bump-consumers.yml), which opens or updates a `chore/workflows-bump` PR in each consumer, repinning `uses: AardeYamz/workflows/...@<sha> # vX.Y.Z`. Needs the `CONSUMER_PAT` secret (fine-grained: Contents, Pull requests and Workflows write on the consumers, plus Actions read). Consumers merge it like any other PR.
+3. It then dispatches [`bump-consumers.yml`](.github/workflows/bump-consumers.yml), which opens or updates a `chore/workflows-bump` PR in each consumer, repinning `uses: AardeYamz/infra-workflows/...@<sha> # vX.Y.Z`. Needs the `CONSUMER_PAT` secret (fine-grained: Contents, Pull requests and Workflows write on the consumers, plus Actions read). Consumers merge it like any other PR.
 
 ## Repo layout
 
@@ -76,7 +76,7 @@ Every one also takes `runs-on` (default: the caller's `vars.RUNNER`, else `ubunt
 ```yaml
 jobs:
   diagrams:
-    uses: AardeYamz/workflows/.github/workflows/diagram-lint.yml@<sha> # v1.0.1
+    uses: AardeYamz/infra-workflows/.github/workflows/diagram-lint.yml@<sha> # v1.0.1
     with:
       d2: true
 ```
@@ -91,15 +91,15 @@ jobs:
 | [`sync-main.yml`](.github/workflows/sync-main.yml) | Push to `main`, manual | Calls `sync-prs.yml` here, then re-runs Self-test on each updated PR |
 | [`scorecard.yml`](.github/workflows/scorecard.yml) | Weekly, push to `main`, branch protection changes, manual | OpenSSF Scorecard (repo-only; Scorecard won't publish from a reusable workflow) |
 
-The [ruleset](.github/rulesets/default-branch-protection.json) blocks deletion and force-push on `main`, requires PRs with resolved threads, the Self-test checks and a code scanning gate; admins bypass through a PR only. Apply it with `gh api repos/AardeYamz/workflows/rulesets --method POST --input .github/rulesets/default-branch-protection.json` (`/rulesets/<id> --method PUT` to update). Secret scanning and push protection are on.
+The [ruleset](.github/rulesets/default-branch-protection.json) blocks deletion and force-push on `main`, requires PRs with resolved threads, the Self-test checks and a code scanning gate; admins bypass through a PR only. Apply it with `gh api repos/AardeYamz/infra-workflows/rulesets --method POST --input .github/rulesets/default-branch-protection.json` (`/rulesets/<id> --method PUT` to update). Secret scanning and push protection are on.
 
 ## Diagram linters
 
-Also usable directly: `uses: AardeYamz/workflows/mermaid-lint@<sha>` (or `d2-lint`), after `actions/checkout`. `mermaid-lint` parses every mermaid block in tracked `*.md` files (jsdom supplies the DOM); `d2-lint` compiles every tracked `*.d2` file and d2 block with D2.js, the WASM build of d2, layout included, with `@import`s between tracked files resolved. Each prints `file:line: message`, adds `::error` annotations and exits 1 on any failure. Locally, from the repo you edited, with this one cloned next to it:
+Also usable directly: `uses: AardeYamz/infra-workflows/mermaid-lint@<sha>` (or `d2-lint`), after `actions/checkout`. `mermaid-lint` parses every mermaid block in tracked `*.md` files (jsdom supplies the DOM); `d2-lint` compiles every tracked `*.d2` file and d2 block with D2.js, the WASM build of d2, layout included, with `@import`s between tracked files resolved. Each prints `file:line: message`, adds `::error` annotations and exits 1 on any failure. Locally, from the repo you edited, with this one cloned next to it:
 
 ```
-npm ci --prefix ../workflows/mermaid-lint && node ../workflows/mermaid-lint/lint.mjs
-npm ci --prefix ../workflows/d2-lint && node ../workflows/d2-lint/lint.mjs
+npm ci --prefix ../infra-workflows/mermaid-lint && node ../infra-workflows/mermaid-lint/lint.mjs
+npm ci --prefix ../infra-workflows/d2-lint && node ../infra-workflows/d2-lint/lint.mjs
 ```
 
 ## Consumers

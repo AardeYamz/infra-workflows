@@ -21,7 +21,7 @@ name: Merge the default branch into PRs
 #         pull-requests: write  # comments on a PR that conflicts
 #         actions: write        # dispatches dispatch-workflows (required even if that is empty: a called job may
 #                               # not ask for more than its caller grants)
-#       uses: AardeYamz/workflows/.github/workflows/sync-prs.yml@<sha> # <tag>
+#       uses: AardeYamz/infra-workflows/.github/workflows/sync-prs.yml@<sha> # <tag>
 #       with:
 #         ci-owned-paths: src/version.txt dist        # or a glob: '20*/*/version.txt'
 #         dispatch-workflows: build-test.yml security.yml   # run on each updated PR branch

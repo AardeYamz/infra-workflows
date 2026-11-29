@@ -24,7 +24,7 @@ name: Prune versions
 #       permissions:
 #         contents: write        # deletes tags, pushes the PR branch
 #         pull-requests: write   # opens the PR
-#       uses: AardeYamz/workflows/.github/workflows/prune-versions.yml@<sha> # <tag>
+#       uses: AardeYamz/infra-workflows/.github/workflows/prune-versions.yml@<sha> # <tag>
 #       with:
 #         keep: 3
 #         dir: public

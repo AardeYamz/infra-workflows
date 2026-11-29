@@ -7,7 +7,7 @@ name: Terraform lint
 #     terraform:
 #       permissions:
 #         contents: read
-#       uses: AardeYamz/workflows/.github/workflows/terraform-lint.yml@<sha> # <tag>
+#       uses: AardeYamz/infra-workflows/.github/workflows/terraform-lint.yml@<sha> # <tag>
 on:
   workflow_call:
     inputs:

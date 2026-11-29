@@ -9,7 +9,7 @@ name: CodeQL
 #         contents: read
 #         security-events: write  # uploads the SARIF
 #         actions: read           # lets the upload read this run's metadata (needed in private repos)
-#       uses: AardeYamz/workflows/.github/workflows/codeql.yml@<sha> # <tag>
+#       uses: AardeYamz/infra-workflows/.github/workflows/codeql.yml@<sha> # <tag>
 #       with:
 #         languages: javascript-typescript,actions
 on:
