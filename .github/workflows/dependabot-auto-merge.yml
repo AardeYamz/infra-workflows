@@ -4,7 +4,8 @@ name: Dependabot auto-merge
 #   - any patch or minor version bump
 #   - a major bump of a dev-only dependency
 # A major bump of a production dependency is left for review. After a merge, GitHub Actions comments on the PR with
-# what passed, what was updated, the commit tested and a link to the run.
+# what passed, what was updated, the commit tested and a link to the run. The merge starts no `push` workflows; to
+# deploy after it, add a job that calls dispatch-after-merge.yml when the `merged` output is 'true' (see its header).
 #
 # Call it from the CI workflow, after the job that must pass:
 #   on: pull_request
@@ -26,6 +27,10 @@ name: Dependabot auto-merge
 # job token granted here appears unable to read the checks, so it times out (#10).
 on:
   workflow_call:
+    outputs:
+      merged:
+        description: "'true' when GitHub Actions merged the PR, else empty."
+        value: ${{ jobs.auto-merge.outputs.merged }}
     inputs:
       required-workflow:
         description: Wait for this workflow's checks before merging. Leave empty when the calling job `needs:` CI.
@@ -54,6 +59,8 @@ jobs:
     permissions:
       contents: write
       pull-requests: write
+    outputs:
+      merged: ${{ steps.report.outputs.merged }}
     steps:
       - name: Fetch Dependabot metadata
         id: metadata
@@ -107,6 +114,7 @@ jobs:
           exit 1
 
       - name: Comment that the PR was auto-merged
+        id: report
         if: steps.merge-after-ci.outcome == 'success' || steps.merge-polled.outcome == 'success'
         env:
           GH_TOKEN: ${{ github.token }}
@@ -125,6 +133,8 @@ jobs:
             echo "Not merged by GitHub Actions (merged by '$by'): no comment."
             exit 0
           fi
+          # Set before commenting, so that a failed comment still lets the caller deploy.
+          echo 'merged=true' >> "$GITHUB_OUTPUT"
           # A re-run must not comment twice.
           marker='<!-- dependabot-auto-merge -->'
           seen=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/comments" \
