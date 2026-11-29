@@ -31,7 +31,7 @@ flowchart LR
 
 1. A PR here runs [`selftest.yml`](.github/workflows/selftest.yml): the linters from source, their broken-diagram fixtures, and the templates at the PR's commit.
 2. Merging releases it: [`release.yml`](.github/workflows/release.yml) tags the next `vX.Y.Z` (patch by default, minor when the merge adds a new workflow file under `.github/workflows/`; label the PR `release:minor`, `release:major` or `release:skip`), creates a release and moves `v1`. Merges touching only Markdown, `LICENSE`, the ruleset or `repos.json` release nothing. **Run workflow** on Release does it by hand.
-3. It then dispatches [`bump-consumers.yml`](.github/workflows/bump-consumers.yml), which opens or updates a `chore/workflows-bump` PR in each consumer, repinning `uses: AardeYamz/infra-workflows/...@<sha> # vX.Y.Z`. Uses one-hour tokens from the AardeYamz automation GitHub App (variable `APP_CLIENT_ID`, secret `APP_PRIVATE_KEY`), one per consumer and limited to it; until that is set up, the `CONSUMER_PAT` secret (fine-grained: Contents, Pull requests and Workflows write on the consumers, plus Actions read). Only a tag whose commit is on `main` is bumped to. Consumers merge it like any other PR. A release older than the newest tag is refused, so an old run cannot move a consumer back (`allow-older` overrides it on a manual run).
+3. It then dispatches [`bump-consumers.yml`](.github/workflows/bump-consumers.yml), which opens or updates a `chore/workflows-bump` PR in each consumer, repinning `uses: AardeYamz/infra-workflows/...@<sha> # vX.Y.Z`. Uses one-hour tokens from the AardeYamz automation GitHub App (variable `APP_CLIENT_ID`, secret `APP_PRIVATE_KEY`), one per consumer and limited to it. Only a tag whose commit is on `main` is bumped to. Consumers merge it like any other PR. A release older than the newest tag is refused, so an old run cannot move a consumer back (`allow-older` overrides it on a manual run).
 
 ## Repo layout
 
@@ -105,7 +105,7 @@ npm ci --prefix ../infra-workflows/d2-lint && node ../infra-workflows/d2-lint/li
 
 ## Consumers
 
-All private except v3.yannislam.org. Adding one: add its caller, then add it to repos.json in the private [dev-repos](https://github.com/AardeYamz/dev-repos) (the one repo list, also read by infra-sites) and to the GitHub App's installation (or the `CONSUMER_PAT` token's repositories), then run **Bump consumers** by hand (editing the list releases nothing, so nothing else gets a PR).
+All private except v3.yannislam.org. Adding one: add its caller, then add it to repos.json in the private [dev-repos](https://github.com/AardeYamz/dev-repos) (the one repo list, also read by infra-sites) and to the GitHub App's installation, then run **Bump consumers** by hand (editing the list releases nothing, so nothing else gets a PR).
 
 | Repo | Calls |
 |---|---|

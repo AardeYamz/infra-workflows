@@ -11,8 +11,8 @@ name: Bump consumers
 # The repos come from repos.json in the private AardeYamz/dev-repos (every repo except this one).
 # Tokens come from the AardeYamz automation GitHub App (variable APP_CLIENT_ID, secret APP_PRIVATE_KEY): one-hour tokens, each
 # limited to one repo and what is needed there (Contents read on dev-repos; Contents, Pull requests and Workflows write plus
-# Actions read on each consumer). Until the App is set up, the secret CONSUMER_PAT (a fine-grained token with those
-# permissions) is used instead. GITHUB_TOKEN cannot reach other repos, and PRs it opened would not start their CI.
+# Actions read on each consumer).
+# GITHUB_TOKEN cannot reach other repos, and PRs it opened would not start their CI.
 # Only a tag whose commit is on main is bumped to, so a tag pushed from a branch cannot reach the consumers.
 on:
   push:
@@ -46,7 +46,6 @@ jobs:
           persist-credentials: false
       - name: Mint a token to read the repo list
         id: app
-        if: vars.APP_CLIENT_ID != ''
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           client-id: ${{ vars.APP_CLIENT_ID }}
@@ -58,7 +57,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: AardeYamz/dev-repos
-          token: ${{ steps.app.outputs.token || secrets.CONSUMER_PAT }}
+          token: ${{ steps.app.outputs.token }}
           path: list
           sparse-checkout: repos.json
           sparse-checkout-cone-mode: false
@@ -119,5 +118,4 @@ jobs:
       auto-merge: true
       app-client-id: ${{ vars.APP_CLIENT_ID }}
     secrets:
-      consumer-pat: ${{ secrets.CONSUMER_PAT }}
       app-private-key: ${{ secrets.APP_PRIVATE_KEY }}
