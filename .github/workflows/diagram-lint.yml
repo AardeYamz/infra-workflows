@@ -40,8 +40,7 @@ jobs:
     runs-on: ${{ inputs.runs-on || vars.RUNNER || 'ubuntu-26.04' }}
     timeout-minutes: 15
     steps:
-      - &changed
-        name: Did a diagram file change?
+      - name: Did a diagram file change?
         id: changed
         shell: bash
         env:
@@ -75,7 +74,29 @@ jobs:
     runs-on: ${{ inputs.runs-on || vars.RUNNER || 'ubuntu-26.04' }}
     timeout-minutes: 15
     steps:
-      - *changed
+      # The same step as in `mermaid`: keep them alike.
+      - name: Did a diagram file change?
+        id: changed
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CHANGED_ONLY: ${{ inputs.changed-only }}
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          lint=true
+          # A new branch's push has an all-zero `before`. The compare API lists at most 300 files: the first line is the count.
+          if [ "$CHANGED_ONLY" = true ] && [[ $BASE =~ [1-9a-f] ]]; then
+            if files=$(gh api "repos/$GITHUB_REPOSITORY/compare/$BASE...$HEAD" --jq '(.files | length), .files[].filename'); then
+              if [ "${files%%$'\n'*}" -lt 300 ] && ! grep -qE '\.(md|d2)$' <<< "$files"; then
+                lint=false
+                echo "No *.md or *.d2 file changed: nothing to lint."
+              fi
+            else
+              echo "Could not list the changed files: linting."
+            fi
+          fi
+          echo "lint=$lint" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: steps.changed.outputs.lint == 'true'
         with:
