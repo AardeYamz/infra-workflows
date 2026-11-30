@@ -214,12 +214,28 @@ class SyncPrTest(unittest.TestCase):
         finally:
             repos.gh = real
 
+    def test_no_sync_label_skips_the_pr_in_sync_only(self):
+        import repos
+        pr = {"number": 1, "headRefName": "feat", "baseRefName": "main", "isCrossRepository": False,
+              "author": {"login": "me"}, "labels": [{"name": "No-Sync"}]}
+        real, repos.gh = repos.gh, lambda *a: (0, json.dumps([pr, dict(pr, number=2, labels=[])]), "")
+        saved, repos.targets = repos.targets, lambda args: [(self.repo, "main", "o/r")]
+        try:
+            self.assertEqual([p[3] for p in repos.open_prs("o/r")], [None, None])  # builds still run on it
+            self.assertEqual([p[3] for p in repos.open_prs("o/r", repos.NO_SYNC)], ["label no-sync", None])
+            repos.gh = lambda *a: (0, json.dumps([pr]), "")
+            before = self.git(self.repo, "ls-remote", "origin", "feat")
+            self.assertEqual(repos.main(["sync-prs", "--github", self.repo, "--apply"]), 0)  # would conflict otherwise
+            self.assertEqual(self.git(self.repo, "ls-remote", "origin", "feat"), before)
+        finally:
+            repos.gh, repos.targets = real, saved
+
     def test_conflicts_fail_the_run_only_without_comment(self):
         import repos
         saved = repos.targets, repos.open_prs, repos.comment_conflict
         said = []
         repos.targets = lambda args: [(self.repo, "main", "o/r")]
-        repos.open_prs = lambda name: [(1, "feat", "main", None)]
+        repos.open_prs = lambda name, skip_label=None: [(1, "feat", "main", None)]
         repos.comment_conflict = lambda *a: said.append(a[:2])
         try:
             run = lambda *a: repos.main(["sync-prs", "--github", self.repo, *a])

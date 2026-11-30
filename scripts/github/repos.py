@@ -22,7 +22,8 @@ sync-prs: merges origin/<default> (main or master) into each open PR branch that
 pushes the merge. The merge runs in a throwaway worktree, so the checkout is never touched. Paths
 listed as `ci-owned-paths` (version stamps, dist/) for the repo in dev-repos' repos.json (--list), or by
 its own sync-prs.yml, take the default branch's copy. A PR that conflicts is left alone and reported (the
-dry run reports conflicts too), with --comment on the PR as well. infra-sites runs it on a schedule. Fork and Dependabot PRs are skipped. A push made with your own token (not
+dry run reports conflicts too), with --comment on the PR as well. infra-sites runs it on a schedule. Label a PR
+`no-sync` to leave it alone. Fork and Dependabot PRs are skipped. A push made with your own token (not
 GITHUB_TOKEN) starts the PR's pull_request workflows as usual.
 
 open-prs: for each branch on origin that has never had a PR (open, closed or merged), merges
@@ -60,6 +61,7 @@ from common import gitrepos  # noqa: E402
 from common.gitrepos import git  # noqa: E402
 
 BUILD_TRIGGER = "pull_request"
+NO_SYNC = "no-sync"  # a PR with this label is left alone by sync-prs
 OWNED = """query($owner:String!,$endCursor:String){repositoryOwner(login:$owner){
 repositories(first:50,after:$endCursor,ownerAffiliations:OWNER,isArchived:false){pageInfo{hasNextPage endCursor}
 nodes{name createdAt issues(states:OPEN){totalCount} pullRequests(states:OPEN){totalCount}
@@ -160,10 +162,10 @@ def workflows(repo, base):
     return result
 
 
-def open_prs(name):
-    """[(number, branch, skip reason or None)] for the open PRs of owner/name."""
+def open_prs(name, skip_label=None):
+    """[(number, branch, base, skip reason or None)] for the open PRs of owner/name. skip_label: skip PRs that have it."""
     rc, out, err = gh("pr", "list", "-R", name, "--state", "open", "--limit", "1000",
-                      "--json", "number,headRefName,baseRefName,isCrossRepository,author")
+                      "--json", "number,headRefName,baseRefName,isCrossRepository,author,labels")
     if rc != 0:
         raise RuntimeError(f"gh pr list: {first_line(err)}")
     prs = []
@@ -173,6 +175,8 @@ def open_prs(name):
             reason = "from a fork"
         elif (p.get("author") or {}).get("login") in ("app/dependabot", "dependabot[bot]"):
             reason = "Dependabot (it rebases its own PRs)"
+        elif skip_label and any(label["name"].lower() == skip_label for label in p.get("labels") or []):
+            reason = f"label {skip_label}"
         prs.append((p["number"], p["headRefName"], p["baseRefName"], reason))
     return prs
 
@@ -343,7 +347,7 @@ def cmd_sync_prs(args):
     listed = listed_ci_owned(args)
     for repo, base, name in targets(args):
         try:
-            prs = open_prs(name)
+            prs = open_prs(name, NO_SYNC)
         except RuntimeError as e:
             print(f"  FAILED  {e}")
             totals["failed"] += 1
