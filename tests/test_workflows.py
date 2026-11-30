@@ -72,8 +72,14 @@ class AutoMergeRulesTest(unittest.TestCase):
                                  "success" in (first, second))
 
 
+# Logs the arguments and the Cloudflare credentials it was given.
+FAKE_NPX = r"""#!/usr/bin/env bash
+jq -cn '$ARGS.positional' --args -- npx "$@" "token=$CLOUDFLARE_API_TOKEN" "account=$CLOUDFLARE_ACCOUNT_ID" >> "$FAKE_LOG"
+"""
+
+
 class StepTest(unittest.TestCase):
-    """Base class: runs one step's script the way the runner does, with `gh` and `sleep` replaced."""
+    """Base class: runs one step's script the way the runner does, with `gh`, `npx` and `sleep` replaced."""
 
     workflow = None
 
@@ -88,7 +94,7 @@ class StepTest(unittest.TestCase):
     def run_step(self, name, **env):
         script = textwrap.dedent(step(self.workflow, name).split("        run: |\n", 1)[1])
         with tempfile.TemporaryDirectory() as tmp:
-            for tool, body in (("gh", FAKE_GH), ("sleep", "#!/usr/bin/env bash\n")):
+            for tool, body in (("gh", FAKE_GH), ("npx", FAKE_NPX), ("sleep", "#!/usr/bin/env bash\n")):
                 with open(os.path.join(tmp, tool), "w", encoding="utf-8") as f:
                     f.write(body)
                 os.chmod(os.path.join(tmp, tool), 0o755)
@@ -267,6 +273,34 @@ class DispatchAfterMergeTest(StepTest):
     def test_nothing_to_start_is_an_error(self):
         r, started = self.dispatch(" ")
         self.assertEqual((r.returncode, started), (1, []))
+
+
+class PreviewDeployTest(StepTest):
+    workflow = "preview-deploy.yml"
+
+    def deploy(self, **env):
+        base = {"DEPLOY": "", "DEPLOY_ENV": "", "DEPLOY_TOKEN": "tok", "DEPLOY_ACCOUNT_ID": "acc",
+                "WRANGLER_VERSION": "1.2.3", "ACCESS_GATED": "false", "ACCESS_AUD": ""}
+        return self.run_step("Deploy", **dict(base, **env))
+
+    def test_public_site_deploys_with_the_pinned_wrangler(self):
+        r = self.deploy(ACCESS_AUD="ignored")
+        self.assertEqual(r.returncode, 0, r.stdout)
+        self.assertEqual(r.calls, [["npx", "--yes", "wrangler@1.2.3", "deploy", "token=tok", "account=acc"]])
+
+    def test_gated_site_passes_the_audiences(self):
+        r = self.deploy(ACCESS_GATED="true", ACCESS_AUD="a,b")
+        self.assertEqual(r.returncode, 0, r.stdout)
+        self.assertEqual(r.calls[0][:6], ["npx", "--yes", "wrangler@1.2.3", "deploy", "--var", "ACCESS_AUD:a,b"])
+
+    def test_missing_settings_stop_the_deploy(self):
+        for env in ({"ACCESS_GATED": "true"}, {"DEPLOY_TOKEN": ""}, {"DEPLOY_ACCOUNT_ID": ""}):
+            r = self.deploy(**env)
+            self.assertEqual((r.returncode, r.calls), (1, []), env)
+
+    def test_a_deploy_command_replaces_the_cloudflare_default(self):
+        r = self.deploy(DEPLOY='test "$NAME" = x', DEPLOY_ENV="NAME=x", ACCESS_GATED="true", DEPLOY_ACCOUNT_ID="")
+        self.assertEqual((r.returncode, r.calls), (0, []), r.stdout)
 
 
 if __name__ == "__main__":

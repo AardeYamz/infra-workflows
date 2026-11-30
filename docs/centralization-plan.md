@@ -76,7 +76,8 @@ Add two reusable workflows, generalized from v3's `pr-previews.yml` / `pr-previe
   PR code.
 
 ~~Move `infra-sites/deploy/` into this repo as `cloudflare-deploy/`.~~ Dropped: the deploy action is private
-infrastructure and stays in infra-sites; `preview-deploy.yml` takes the deploy command as an input instead.
+infrastructure and stays in infra-sites (since deleted there: it had no callers). `preview-deploy.yml` runs
+`wrangler deploy` itself, or the caller's deploy command.
 
 Order: **yl-timeline first** (it also fixes the fork-PR / shared-job issue), then yl-trips, lam-yan-lik, yl-37-bestick-rd,
 and v3.yannislam.org last (it already works; it just drops ~280 lines).
