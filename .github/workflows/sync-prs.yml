@@ -6,16 +6,13 @@ name: Merge the default branch into PRs
 # A merge that would bring in a change to .github/workflows/** is not pushed: GITHUB_TOKEN may not push workflow changes.
 # One PR that cannot be updated (a failed fetch, a rejected push) is a warning, and the loop goes on to the next PR.
 #
-# Caller:
-#   on:
-#     push:
-#       branches: [main]
-#     workflow_dispatch:
-#   concurrency:
-#     group: sync-prs
-#     cancel-in-progress: false
+# Caller: a job in the repo's ci.yml (which has `push: branches: [main]` and `workflow_dispatch`):
 #   jobs:
 #     sync:
+#       if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+#       concurrency:
+#         group: sync-prs
+#         cancel-in-progress: false
 #       permissions:
 #         contents: write       # pushes the merge commit
 #         pull-requests: write  # comments on a PR that conflicts

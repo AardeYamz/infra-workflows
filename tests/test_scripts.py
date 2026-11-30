@@ -177,6 +177,16 @@ class SyncPrTest(unittest.TestCase):
         os.environ.update(GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@t", GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@t")
         return repos.sync_pr(self.repo, "main", 1, "feat", ci_owned, apply)
 
+    def test_ci_owned_paths_come_from_either_caller(self):
+        import repos
+        for name in ("sync-prs.yml", "ci.yml"):
+            os.makedirs(os.path.join(self.repo, ".github", "workflows"), exist_ok=True)
+            self.commit({f".github/workflows/{name}": "    with:\n      ci-owned-paths: '20*/v.txt dist'\n"}, name)
+            self.git(self.repo, "push", "-q", "origin", "HEAD:main")
+            self.assertEqual(repos.ci_owned_paths(self.repo, "main"), ["20*/v.txt", "dist"])
+            self.git(self.repo, "rm", "-q", f".github/workflows/{name}")
+            self.git(self.repo, "commit", "-q", "-m", "remove")
+
     def test_conflict_is_left_alone(self):
         before = self.git(self.repo, "rev-parse", "origin/feat")
         self.assertEqual(self.sync([], True), "conflict")

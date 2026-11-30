@@ -18,7 +18,7 @@ never started unless named.
 
 sync-prs: merges origin/<default> (main or master) into each open PR branch that is behind, and
 pushes the merge. The merge runs in a throwaway worktree, so the checkout is never touched. Paths
-the repo's sync-prs.yml caller lists as `ci-owned-paths` (version stamps, dist/) take the default
+the repo's sync-prs caller (ci.yml, or sync-prs.yml) lists as `ci-owned-paths` (version stamps, dist/) take the default
 branch's copy, as that workflow does. A PR that conflicts is left alone and reported (the dry run
 reports conflicts too). Fork and Dependabot PRs are skipped. A push made with your own token (not
 GITHUB_TOKEN) starts the PR's pull_request workflows as usual.
@@ -232,10 +232,13 @@ def cmd_builds(args):
 # -------------------------------------------------------------------------------------------- sync-prs
 
 def ci_owned_paths(repo, base):
-    """The ci-owned-paths the repo's sync-prs.yml caller passes, as pathspecs."""
-    text = git(repo, "show", f"origin/{base}:.github/workflows/sync-prs.yml")[1]
-    m = re.search(r"""^\s*ci-owned-paths:\s*(.*?)\s*(?:#.*)?$""", text, re.M)
-    return m.group(1).strip("'\"").split() if m else []
+    """The ci-owned-paths the repo passes to sync-prs.yml (from a job in ci.yml, or its own sync-prs.yml), as pathspecs."""
+    for name in ("ci.yml", "sync-prs.yml"):
+        text = git(repo, "show", f"origin/{base}:.github/workflows/{name}")[1]
+        m = re.search(r"""^\s*ci-owned-paths:\s*(.*?)\s*(?:#.*)?$""", text, re.M)
+        if m:
+            return m.group(1).strip("'\"").split()
+    return []
 
 
 def sync_pr(repo, base, number, branch, ci_owned, apply):
