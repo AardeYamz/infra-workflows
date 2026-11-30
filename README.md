@@ -89,7 +89,6 @@ jobs:
 | [`selftest.yml`](.github/workflows/selftest.yml) | PR, push to `main`, manual | Linters from source and their fixtures, then `diagram-lint`, `zizmor`, `codeql` and `dependency-review` called locally (`./`); these are the required checks |
 | [`release.yml`](.github/workflows/release.yml) | Push to `main`, manual | Tags and releases the next version, moves `v1`, dispatches Bump consumers |
 | [`bump-consumers.yml`](.github/workflows/bump-consumers.yml) | Dispatched by Release, a pushed `vX.Y.Z` tag, manual | Repin PR in each consumer repo |
-| [`sync-main.yml`](.github/workflows/sync-main.yml) | Push to `main`, manual | Calls `sync-prs.yml` here, then re-runs Self-test on each updated PR |
 | [`scorecard.yml`](.github/workflows/scorecard.yml) | Weekly, push to `main`, branch protection changes, manual | OpenSSF Scorecard (repo-only; Scorecard won't publish from a reusable workflow) |
 
 The [`release-tags` ruleset](.github/rulesets/release-tags.json) stops a `vX.Y.Z` tag being moved or deleted. The [default-branch ruleset](.github/rulesets/default-branch-protection.json) blocks deletion and force-push on `main`, requires PRs with resolved threads, the Self-test checks and a code scanning gate; admins bypass through a PR only. Apply it with `gh api repos/AardeYamz/infra-workflows/rulesets --method POST --input .github/rulesets/default-branch-protection.json` (`/rulesets/<id> --method PUT` to update). Secret scanning and push protection are on.
