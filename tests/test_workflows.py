@@ -72,14 +72,34 @@ class AutoMergeRulesTest(unittest.TestCase):
                                  "success" in (first, second))
 
 
-# Logs the arguments and the Cloudflare credentials it was given.
-FAKE_NPX = r"""#!/usr/bin/env bash
-jq -cn '$ARGS.positional' --args -- npx "$@" "token=$CLOUDFLARE_API_TOKEN" "account=$CLOUDFLARE_ACCOUNT_ID" >> "$FAKE_LOG"
+# Answers HCP Terraform's workspace and run list calls, logging each command line.
+FAKE_CURL = r"""#!/usr/bin/env bash
+echo "$*" >> "$FAKE_CURL_LOG"
+case "${@: -1}" in
+  */organizations/*) echo '{"data":{"id":"ws-1"}}' ;;
+  */runs\?*) printf '%s' "$FAKE_TF_RUNS" ;;
+  *) exit 99 ;;
+esac
 """
 
 
+# Logs the arguments and the credentials in its environment.
+FAKE_NPX = r"""#!/usr/bin/env bash
+jq -cn '$ARGS.positional' --args -- npx "$@" ${CLOUDFLARE_API_TOKEN:+"token=$CLOUDFLARE_API_TOKEN"} \
+  ${CLOUDFLARE_ACCOUNT_ID:+"account=$CLOUDFLARE_ACCOUNT_ID"} >> "$FAKE_LOG"
+"""
+
+
+def action_script(action):
+    """The script of a composite action's one `run:` step."""
+    with open(os.path.join(WORKFLOWS, "..", "..", action, "action.yml"), encoding="utf-8") as f:
+        found = re.findall(r"^      run: \|\n((?:        .*\n)+)", f.read(), re.M)
+    assert len(found) == 1, f"{action}: expected one run block, found {len(found)}"
+    return textwrap.dedent(found[0])
+
+
 class StepTest(unittest.TestCase):
-    """Base class: runs one step's script the way the runner does, with `gh`, `npx` and `sleep` replaced."""
+    """Base class: runs one step's script the way the runner does, with `gh`, `curl`, `npx` and `sleep` replaced."""
 
     workflow = None
 
@@ -92,13 +112,16 @@ class StepTest(unittest.TestCase):
             raise unittest.SkipTest(f"not installed: {missing}")
 
     def run_step(self, name, **env):
-        script = textwrap.dedent(step(self.workflow, name).split("        run: |\n", 1)[1])
+        return self.run_script(textwrap.dedent(step(self.workflow, name).split("        run: |\n", 1)[1]), **env)
+
+    def run_script(self, script, **env):
         with tempfile.TemporaryDirectory() as tmp:
-            for tool, body in (("gh", FAKE_GH), ("npx", FAKE_NPX), ("sleep", "#!/usr/bin/env bash\n")):
+            for tool, body in (("gh", FAKE_GH), ("npx", FAKE_NPX), ("curl", FAKE_CURL), ("sleep", "#!/usr/bin/env bash\n")):
                 with open(os.path.join(tmp, tool), "w", encoding="utf-8") as f:
                     f.write(body)
                 os.chmod(os.path.join(tmp, tool), 0o755)
             files = {n: os.path.join(tmp, n) for n in ("FAKE_LOG", "GITHUB_OUTPUT", "GITHUB_STEP_SUMMARY")}
+            files["FAKE_CURL_LOG"] = os.path.join(tmp, "FAKE_CURL_LOG")
             for path in files.values():
                 open(path, "w").close()
             full = dict(os.environ, RUNNER_TEMP=tmp, PATH=tmp + os.pathsep + os.environ["PATH"], **files, **env)
@@ -107,6 +130,10 @@ class StepTest(unittest.TestCase):
                 r.calls = [json.loads(line) for line in f]
             with open(files["GITHUB_OUTPUT"], encoding="utf-8") as f:
                 r.outputs = f.read().split()
+            with open(files["GITHUB_STEP_SUMMARY"], encoding="utf-8") as f:
+                r.summary = f.read()
+            with open(files["FAKE_CURL_LOG"], encoding="utf-8") as f:
+                r.curls = f.read()
         self.assertNotIn("unexpected: gh", r.stderr)
         return r
 
@@ -275,52 +302,89 @@ class DispatchAfterMergeTest(StepTest):
         self.assertEqual((r.returncode, started), (1, []))
 
 
-def block(workflow, key):
-    """The `key: |` block a wrapper passes to preview-deploy.yml."""
-    with open(os.path.join(WORKFLOWS, workflow), encoding="utf-8") as f:
-        found = re.findall(rf"^      {key}: \|\n((?:        .*\n)+)", f.read(), re.M)
-    assert len(found) == 1, f"{workflow}: expected one {key} block, found {len(found)}"
-    return textwrap.dedent(found[0])
+class TerraformRunLinkTest(StepTest):
+    workflow = "terraform-release.yml"
+    runs = "https://app.terraform.io/app/my-org/workspaces/my-ws/runs"
+    main_tf = """terraform {
+  cloud {
+    organization = "my-org"
+    workspaces {
+      name = "my-ws"
+    }
+  }
+}
+"""
+
+    @staticmethod
+    def run_list(*runs):
+        """The API's answer for (run id, commit, plan-only) runs."""
+        data, included = [], []
+        for run, sha, plan_only in runs:
+            data.append({"id": run, "attributes": {"plan-only": plan_only},
+                         "relationships": {"configuration-version": {"data": {"id": "cv-" + run}}}})
+            included.append({"id": "cv-" + run, "type": "configuration-versions",
+                             "relationships": {"ingress-attributes": {"data": {"id": "ia-" + run}}}})
+            included.append({"id": "ia-" + run, "type": "ingress-attributes", "attributes": {"commit-sha": sha}})
+        return json.dumps({"data": data, "included": included})
+
+    def link(self, token="secret-token", runs="", tf=None):
+        with tempfile.TemporaryDirectory() as root:
+            with open(os.path.join(root, "main.tf"), "w", encoding="utf-8") as f:
+                f.write(self.main_tf if tf is None else tf)
+            r = self.run_step("Link the HCP Terraform run", TF_API_TOKEN=token, TF_DIR=root, SHA="abc", FAKE_TF_RUNS=runs)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return r
+
+    def test_links_the_applyable_run_of_this_commit(self):
+        r = self.link(runs=self.run_list(("run-other", "def", False), ("run-spec", "abc", True), ("run-mine", "abc", False)))
+        self.assertIn(f"({self.runs}/run-mine)", r.summary)
+        self.assertNotIn("secret-token", r.curls + r.stdout + r.summary)
+
+    def test_links_the_run_list_when_no_run_matches(self):
+        r = self.link(runs=self.run_list(("run-other", "def", False)))
+        self.assertIn(f"({self.runs})", r.summary)
+        self.assertIn("::warning::", r.stdout)
+
+    def test_links_the_run_list_when_the_api_answers_nonsense(self):
+        r = self.link(runs="<html>")
+        self.assertIn(f"({self.runs})", r.summary)
+
+    def test_without_a_token_calls_nothing(self):
+        r = self.link(token="")
+        self.assertIn(f"({self.runs})", r.summary)
+        self.assertEqual(r.curls, "")
+        self.assertNotIn("::warning::", r.stdout)
+
+    def test_no_cloud_block_means_no_link(self):
+        r = self.link(tf='terraform {}\n')
+        self.assertEqual(r.summary, "")
+        self.assertEqual(r.curls, "")
 
 
-def names(workflow, section):
-    """The input names of a workflow_call workflow."""
-    with open(os.path.join(WORKFLOWS, workflow), encoding="utf-8") as f:
-        text = re.search(rf"^    {section}:\n(.*?)(?=^    \S|^\S)", f.read(), re.M | re.S).group(1)
-    return set(re.findall(r"^      ([\w-]+):$", text, re.M))
-
-
-class PreviewDeployWrapperTest(unittest.TestCase):
-    def test_wrappers_pass_on_every_base_input(self):
-        shared = names("preview-deploy.yml", "inputs") - {"deploy-command", "deploy-env"}
-        for workflow in ("preview-deploy-cloudflare.yml", "preview-deploy-vercel.yml"):
-            self.assertLessEqual(shared, names(workflow, "inputs"), workflow)
-            with open(os.path.join(WORKFLOWS, workflow), encoding="utf-8") as f:
-                text = f.read()
-            for name in shared:
-                self.assertIn(f"      {name}: ${{{{ inputs.{name} }}}}\n", text, workflow)
-            # Values reach the command through the environment, never pasted into the script.
-            self.assertNotIn("${{", block(workflow, "deploy-command"), workflow)
-
-
-class HostDeployTest(StepTest):
-    """Runs a wrapper's deploy command the way preview-deploy.yml's Deploy step does."""
-
+class PreviewDeploySettingsTest(StepTest):
     workflow = "preview-deploy.yml"
-    wrapper = None
-    defaults = {}
 
+    def test_needs_exactly_one_known_way_to_deploy(self):
+        for provider, command, ok in (("cloudflare", "", 0), ("vercel", "", 0), ("", "deploy", 0),
+                                      ("", "", 1), ("cloudflare", "deploy", 1), ("netlify", "", 1)):
+            r = self.run_step("Check the deploy settings", PROVIDER=provider, DEPLOY=command)
+            self.assertEqual(r.returncode, ok, (provider, command, r.stdout))
+
+    def test_each_provider_has_its_action(self):
+        for provider in ("cloudflare", "vercel"):
+            text = step(self.workflow, f"Deploy to {provider.title()}")
+            self.assertIn(f"        if: inputs.provider == '{provider}'\n", text)
+            self.assertIn(f"        uses: $/deploy-{provider}\n", text)
+            self.assertTrue(action_script(f"deploy-{provider}"))
+
+
+class CloudflareDeployTest(StepTest):
     def deploy(self, **env):
-        base = {"DEPLOY": block(self.wrapper, "deploy-command"), "DEPLOY_ENV": "", "DEPLOY_TOKEN": "tok",
-                "DEPLOY_ACCOUNT_ID": "acc"}
-        return self.run_step("Deploy", **dict(base, **{**self.defaults, **env}))
+        base = {"CLOUDFLARE_API_TOKEN": "tok", "CLOUDFLARE_ACCOUNT_ID": "acc", "WRANGLER_VERSION": "1.2.3",
+                "ACCESS_GATED": "false", "ACCESS_AUD": ""}
+        return self.run_script(action_script("deploy-cloudflare"), **{**base, **env})
 
-
-class CloudflareDeployTest(HostDeployTest):
-    wrapper = "preview-deploy-cloudflare.yml"
-    defaults = {"WRANGLER_VERSION": "1.2.3", "ACCESS_GATED": "false", "ACCESS_AUD": ""}
-
-    def test_public_site_deploys_with_the_pinned_wrangler(self):
+    def test_public_site_deploys_with_the_given_wrangler(self):
         r = self.deploy(ACCESS_AUD="ignored")
         self.assertEqual(r.returncode, 0, r.stdout)
         self.assertEqual(r.calls, [["npx", "--yes", "wrangler@1.2.3", "deploy", "token=tok", "account=acc"]])
@@ -331,23 +395,24 @@ class CloudflareDeployTest(HostDeployTest):
         self.assertEqual(r.calls[0][:6], ["npx", "--yes", "wrangler@1.2.3", "deploy", "--var", "ACCESS_AUD:a,b"])
 
     def test_missing_settings_stop_the_deploy(self):
-        for env in ({"ACCESS_GATED": "true"}, {"DEPLOY_TOKEN": ""}, {"DEPLOY_ACCOUNT_ID": ""}):
+        for env in ({"ACCESS_GATED": "true"}, {"CLOUDFLARE_API_TOKEN": ""}, {"CLOUDFLARE_ACCOUNT_ID": ""}):
             r = self.deploy(**env)
             self.assertEqual((r.returncode, r.calls), (1, []), env)
 
 
-class VercelDeployTest(HostDeployTest):
-    wrapper = "preview-deploy-vercel.yml"
-    defaults = {"VERCEL_CLI_VERSION": "1.2.3", "VERCEL_ORG_ID": "org", "VERCEL_PROJECT_ID": "proj",
-                "CLOUDFLARE_API_TOKEN": "", "CLOUDFLARE_ACCOUNT_ID": ""}
+class VercelDeployTest(StepTest):
+    def deploy(self, **env):
+        base = {"VERCEL_TOKEN_INPUT": "tok", "VERCEL_ORG_ID": "org", "VERCEL_PROJECT_ID": "proj",
+                "VERCEL_CLI_VERSION": "1.2.3", "CLOUDFLARE_API_TOKEN": "", "CLOUDFLARE_ACCOUNT_ID": ""}
+        return self.run_script(action_script("deploy-vercel"), **{**base, **env})
 
-    def test_deploys_site_with_the_pinned_cli(self):
+    def test_deploys_site_with_the_given_cli(self):
         r = self.deploy()
         self.assertEqual(r.returncode, 0, r.stdout)
-        self.assertEqual(r.calls[0][:9], ["npx", "--yes", "vercel@1.2.3", "deploy", "site", "--prod", "--yes", "--token", "tok"])
+        self.assertEqual(r.calls, [["npx", "--yes", "vercel@1.2.3", "deploy", "site", "--prod", "--yes", "--token", "tok"]])
 
     def test_missing_settings_stop_the_deploy(self):
-        for env in ({"DEPLOY_TOKEN": ""}, {"VERCEL_ORG_ID": ""}, {"VERCEL_PROJECT_ID": ""}):
+        for env in ({"VERCEL_TOKEN_INPUT": ""}, {"VERCEL_ORG_ID": ""}, {"VERCEL_PROJECT_ID": ""}):
             r = self.deploy(**env)
             self.assertEqual((r.returncode, r.calls), (1, []), env)
 

@@ -76,8 +76,8 @@ Add two reusable workflows, generalized from v3's `pr-previews.yml` / `pr-previe
   PR code.
 
 ~~Move `infra-sites/deploy/` into this repo as `cloudflare-deploy/`.~~ Dropped: the deploy action is private
-infrastructure and stays in infra-sites (since deleted there: it had no callers). `preview-deploy-cloudflare.yml`
-and `preview-deploy-vercel.yml` hold each host's deploy command, on top of `preview-deploy.yml`.
+infrastructure and stays in infra-sites (since deleted there: it had no callers). `preview-deploy.yml` deploys
+through this repo's `deploy-cloudflare` / `deploy-vercel` actions, or the caller's deploy command.
 
 Order: **yl-timeline first** (it also fixes the fork-PR / shared-job issue), then yl-trips, lam-yan-lik, yl-37-bestick-rd,
 and v3.yannislam.org last (it already works; it just drops ~280 lines).
