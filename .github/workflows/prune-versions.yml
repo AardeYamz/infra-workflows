@@ -12,9 +12,8 @@ name: Prune versions
 # outlives its folder until that PR is merged. `dry-run` reports what would go and changes nothing.
 #
 # Tokens: a GitHub App (input app-client-id, secret app-private-key) installed on this repo and the consumers. One one-hour token
-# only reads the consumers; another, minted only when there is a PR to open, writes only this repo. Without app-client-id, the
-# secret consumer-pat is used: a fine-grained token with Contents read on the consumers (and Pull requests write on this repo, so the
-# PR it opens starts the caller's CI; without it the PR is opened with GITHUB_TOKEN and its checks do not run).
+# only reads the consumers; another, minted only when there is a PR to open, writes only this repo.
+# (A PR opened with GITHUB_TOKEN would not start the caller's CI.)
 #
 # Caller:
 #   on:
@@ -64,9 +63,9 @@ on:
         type: string
         default: '[]'
       app-client-id:
-        description: Client ID of a GitHub App installed on this repo and the consumers. With secret app-private-key, used instead of consumer-pat.
+        description: Client ID of a GitHub App installed on this repo and the consumers. With secret app-private-key.
         type: string
-        default: ''
+        required: true
       owner:
         description: Owner of the consumers. Empty means this repo's owner.
         type: string
@@ -86,10 +85,7 @@ on:
     secrets:
       app-private-key:
         description: Private key of the app-client-id App.
-        required: false
-      consumer-pat:
-        description: Fine-grained token with Contents read on the consumers and Pull requests write on this repo. Used when app-client-id is empty.
-        required: false
+        required: true
 
 permissions:
   contents: read
@@ -119,7 +115,7 @@ jobs:
 
       - name: Mint a token that reads the consumers
         id: read
-        if: inputs.app-client-id != '' && steps.consumers.outputs.list != ''
+        if: steps.consumers.outputs.list != ''
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           client-id: ${{ inputs.app-client-id }}
@@ -139,8 +135,8 @@ jobs:
           PATTERN: ${{ inputs.pattern }}
           CONSUMERS: ${{ inputs.consumers }}
           OWNER: ${{ inputs.owner || github.repository_owner }}
-          PAT: ${{ steps.read.outputs.token || secrets.consumer-pat }}
-          GH_TOKEN: ${{ steps.read.outputs.token || secrets.consumer-pat || github.token }}
+          TOKEN: ${{ steps.read.outputs.token }}
+          GH_TOKEN: ${{ steps.read.outputs.token || github.token }}
         run: |
           set -euo pipefail
           [ "$KEEP" -ge 1 ] || { echo "::error::keep must be at least 1"; exit 1; }
@@ -157,8 +153,8 @@ jobs:
           scan=$(mktemp -d)
           repos=$(jq -r '.[]' <<< "$CONSUMERS")  # a plain assignment, so a bad list fails the step
           # The token goes in an auth header through the environment, not in the URL, so it never lands on a command line.
-          if [ -n "$PAT" ]; then
-            auth=$(printf 'x-access-token:%s' "$PAT" | base64 -w0)
+          if [ -n "$TOKEN" ]; then
+            auth=$(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)
             echo "::add-mask::$auth"
             export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="http.https://github.com/.extraheader"
             export GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $auth"
@@ -213,7 +209,7 @@ jobs:
 
       - name: Mint a token that opens the PR
         id: write
-        if: inputs.app-client-id != '' && inputs.dir != '' && steps.folders.outputs.gone != '' && !inputs.dry-run
+        if: inputs.dir != '' && steps.folders.outputs.gone != '' && !inputs.dry-run
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           client-id: ${{ inputs.app-client-id }}
@@ -226,7 +222,7 @@ jobs:
       - if: inputs.dir != '' && steps.folders.outputs.gone != '' && !inputs.dry-run
         uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1 # v8.1.3
         with:
-          token: ${{ steps.write.outputs.token || secrets.consumer-pat || github.token }}
+          token: ${{ steps.write.outputs.token }}
           branch: ${{ inputs.branch }}
           add-paths: |
             ${{ inputs.dir }}
