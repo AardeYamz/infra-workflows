@@ -18,9 +18,9 @@ never started unless named.
 
 sync-prs: merges origin/<default> (main or master) into each open PR branch that is behind, and
 pushes the merge. The merge runs in a throwaway worktree, so the checkout is never touched. Paths
-the repo's sync-prs.yml caller lists as `ci-owned-paths` (version stamps, dist/) take the default
-branch's copy, as that workflow does. A PR that conflicts is left alone and reported (the dry run
-reports conflicts too). Fork and Dependabot PRs are skipped. A push made with your own token (not
+listed as `ci-owned-paths` (version stamps, dist/) for the repo in dev-repos' repos.json (--list), or by
+its own sync-prs.yml, take the default branch's copy. A PR that conflicts is left alone and reported (the
+dry run reports conflicts too), with --comment on the PR as well. infra-sites runs it on a schedule. Fork and Dependabot PRs are skipped. A push made with your own token (not
 GITHUB_TOKEN) starts the PR's pull_request workflows as usual.
 
 archive: archives (makes read-only) repos on GitHub that --owner owns; local checkouts are not needed
@@ -43,6 +43,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from pathlib import Path
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 from common import gitrepos  # noqa: E402
@@ -231,11 +232,34 @@ def cmd_builds(args):
 
 # -------------------------------------------------------------------------------------------- sync-prs
 
-def ci_owned_paths(repo, base):
-    """The ci-owned-paths the repo's sync-prs.yml caller passes, as pathspecs."""
+def ci_owned_paths(repo, base, name, listed):
+    """The repo's ci-owned paths, as pathspecs: from the repo list, else from a sync-prs.yml caller the repo still has."""
+    short = name.split("/")[-1]
+    if short in listed:
+        return listed[short]
     text = git(repo, "show", f"origin/{base}:.github/workflows/sync-prs.yml")[1]
     m = re.search(r"""^\s*ci-owned-paths:\s*(.*?)\s*(?:#.*)?$""", text, re.M)
     return m.group(1).strip("'\"").split() if m else []
+
+
+def load_ci_owned(path):
+    """{repo name: [pathspec]} for the entries of a repos.json that have "ci-owned-paths"."""
+    with open(path, encoding="utf-8") as f:
+        return {e["repo"]: e["ci-owned-paths"] for e in json.load(f) if "ci-owned-paths" in e}
+
+
+def comment_conflict(name, number, base, tip):
+    """Say on the PR that it conflicts, once per branch head: later base commits add no comments until the branch moves."""
+    marker = f"<!-- sync-prs:{tip} -->"
+    rc, out, err = gh("api", "--paginate", f"repos/{name}/issues/{number}/comments", "--jq", ".[].body")
+    if rc == 0 and marker in out:
+        return
+    if rc == 0:
+        rc, _, err = gh("pr", "comment", str(number), "-R", name, "--body",
+                        f"{marker}\n**Could not merge `{base}` into this branch:** it conflicts. "
+                        f"Merge `{base}` in locally and resolve the conflicts.")
+    if rc != 0:
+        print(f"  warning #{number}: could not comment: {first_line(err)}")
 
 
 def sync_pr(repo, base, number, branch, ci_owned, apply):
@@ -288,6 +312,8 @@ def sync_pr(repo, base, number, branch, ci_owned, apply):
 
 def cmd_sync_prs(args):
     totals = {"updated": 0, "current": 0, "skipped": 0, "conflict": 0, "failed": 0}
+    list_path = args.list or args.github / "dev-repos" / "repos.json"
+    listed = load_ci_owned(list_path) if args.list or list_path.is_file() else {}
     for repo, base, name in targets(args):
         try:
             prs = open_prs(name)
@@ -299,19 +325,23 @@ def cmd_sync_prs(args):
         if not prs:
             print(f"  no open PRs into {base}")
             continue
-        ci_owned = ci_owned_paths(repo, base)
+        ci_owned = ci_owned_paths(repo, base, name, listed)
         for number, branch, _, reason in prs:
             if reason:
                 print(f"  skip    #{number} ({branch}): {reason}")
                 totals["skipped"] += 1
                 continue
-            totals[sync_pr(repo, base, number, branch, ci_owned, args.apply)] += 1
+            status = sync_pr(repo, base, number, branch, ci_owned, args.apply)
+            totals[status] += 1
+            if status == "conflict" and args.apply and args.comment:
+                comment_conflict(name, number, base, git(repo, "rev-parse", f"refs/remotes/origin/{branch}")[1])
 
     verb = "updated" if args.apply else "would update"
     print(f"\n{verb} {totals['updated']}, current {totals['current']}, skipped {totals['skipped']}, "
           f"conflicts {totals['conflict']}, failed {totals['failed']}"
           + ("" if args.apply else "  (re-run with --apply)"))
-    return 1 if totals["failed"] or totals["conflict"] else 0
+    # With --comment the PR itself says so: a conflict is then not a failure of the run.
+    return 1 if totals["failed"] or (totals["conflict"] and not args.comment) else 0
 
 
 # --------------------------------------------------------------------------------------------- archive
@@ -421,6 +451,10 @@ def build_parser():
     b.set_defaults(func=cmd_builds)
     s = sub.add_parser("sync-prs", help="merge the default branch into every open PR that is behind")
     add_args(s)
+    s.add_argument("--list", type=Path, metavar="FILE",
+                   help="repos.json whose entries may have ci-owned-paths (default: dev-repos/repos.json under --github, if there)")
+    s.add_argument("--comment", action="store_true",
+                   help="with --apply, comment on each conflicting PR (once per branch head); conflicts then do not fail the run")
     s.set_defaults(func=cmd_sync_prs)
     a = sub.add_parser("archive", help="archive old or matching repos on GitHub")
     a.add_argument("--older-than", type=positive_int, metavar="DAYS", help="no commit on the default branch for DAYS days")
