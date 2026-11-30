@@ -166,6 +166,9 @@ jobs:
           for repo in $repos; do
             url="https://github.com/$OWNER/$repo.git"
             git init -q "$scan/$repo"
+            # No background cleanup between the fetches: it rewrites the shallow file the next one is using ("shallow file has changed").
+            git -C "$scan/$repo" config gc.auto 0
+            git -C "$scan/$repo" config maintenance.auto false
             refs=(HEAD)
             prs=$(gh pr list -R "$OWNER/$repo" --state open --limit 200 --json number --jq '.[].number')
             for n in $prs; do refs+=("refs/pull/$n/head"); done
