@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: sync-prs
+  group: sync-prs-test
   cancel-in-progress: false
 
 permissions:
@@ -23,6 +23,7 @@ jobs:
       actions: write        # required by the called job
     uses: ./.github/workflows/sync-prs.yml
     with:
+      base: test/sync-base
       dispatch-workflows: selftest.yml   # only used if the App credentials below are removed
       app-client-id: ${{ vars.APP_CLIENT_ID }}
     secrets:
