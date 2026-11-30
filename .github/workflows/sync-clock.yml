@@ -1,0 +1,60 @@
+name: Sync clock
+
+# Starts the sync of main into open PRs (infra-sites' bulk-repos.yml, sync-prs on all repos) every hour. GitHub's `schedule`
+# is too unreliable for that: in infra-sites it fires a few times a day. So each run starts the sync at once, then waits in
+# the `hourly` environment, whose wait timer holds the second job without using a runner, and starts the next run.
+#
+# The sync is started with a one-hour token from the AardeYamz automation GitHub App (variable APP_CLIENT_ID, secret
+# APP_PRIVATE_KEY), limited to infra-sites and Actions write. The next run is started with GITHUB_TOKEN: workflow_dispatch is
+# the event it may send.
+#
+# One chain at a time (the concurrency group: a waiting run holds it). If the chain ever breaks, the schedule below starts it
+# again. Stop it: `gh workflow disable sync-clock.yml`, then cancel the waiting run. Change the interval: the environment's
+# wait timer (Settings > Environments > hourly).
+on:
+  schedule:
+    - cron: '23 * * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: sync-clock
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  sync:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - name: Mint a token for infra-sites
+        id: app
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.APP_CLIENT_ID }}
+          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: infra-sites
+          permission-actions: write
+      - name: Start the sync
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          OWNER: ${{ github.repository_owner }}
+        run: gh workflow run bulk-repos.yml -R "$OWNER/infra-sites" --ref main -f task=sync-prs -f apply=true -f repos=all
+
+  next:
+    needs: sync
+    # Also after a failed sync: one failure must not stop the clock.
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    environment: hourly   # its wait timer is the hour
+    permissions:
+      actions: write   # starts the next run
+    steps:
+      - name: Start the next run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh workflow run sync-clock.yml --ref main
