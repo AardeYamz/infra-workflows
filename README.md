@@ -4,11 +4,11 @@
 [![Release](https://img.shields.io/github/v/release/AardeYamz/infra-workflows?sort=semver&logo=github)](https://github.com/AardeYamz/infra-workflows/releases/latest)
 [![Bump consumers](https://github.com/AardeYamz/infra-workflows/actions/workflows/bump-consumers.yml/badge.svg)](https://github.com/AardeYamz/infra-workflows/actions/workflows/bump-consumers.yml)
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/AardeYamz/infra-workflows/badge)](https://scorecard.dev/viewer/?uri=github.com/AardeYamz/infra-workflows)
-[![zizmor](https://img.shields.io/badge/workflows-zizmor-6E40C9)](https://docs.zizmor.sh/)
-[![Mermaid](https://img.shields.io/badge/Mermaid-12.3-FF3670?logo=mermaid&logoColor=white)](https://mermaid.js.org/intro/)
+[![zizmor](https://img.shields.io/badge/workflows-zizmor-6E40C9)](https://zizmor.sh/)
+[![Mermaid](https://img.shields.io/badge/Mermaid-12.3-FF3670?logo=mermaid&logoColor=white)](https://mermaid.js.org/)
 [![D2](https://img.shields.io/badge/D2.js-0.1-2A2A72)](https://d2lang.com/)
-[![Node](https://img.shields.io/badge/Node-LTS-5FA04E?logo=nodedotjs&logoColor=white)](https://nodejs.org/docs/latest/api/)
-[![Dependabot](https://img.shields.io/badge/dependencies-Dependabot-025E8C?logo=dependabot&logoColor=white)](https://docs.github.com/en/code-security/concepts/supply-chain-security/dependabot-version-updates)
+[![Node](https://img.shields.io/badge/Node-LTS-5FA04E?logo=nodedotjs&logoColor=white)](https://nodejs.org/)
+[![Dependabot](https://img.shields.io/badge/dependencies-Dependabot-025E8C?logo=dependabot&logoColor=white)](https://github.com/dependabot)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
 Shared GitHub Actions for the AardeYamz repos: reusable workflows and the diagram linters they run. Each repo keeps a short caller workflow (its own triggers, concurrency and permissions) that `uses:` a template from here pinned by SHA, so CI logic and action bumps live in one place.
