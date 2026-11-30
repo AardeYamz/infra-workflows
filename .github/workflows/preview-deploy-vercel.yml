@@ -1,0 +1,122 @@
+name: Preview deploy (Vercel)
+
+# preview-deploy.yml for Vercel: deploys `site/` to production of a project used only for previews. Staging, inputs and PR comments are
+# described there.
+#
+# Caller (triggers, `permissions: {}` and the concurrency group as in preview-deploy.yml):
+#   jobs:
+#     deploy:
+#       permissions:
+#         contents: read
+#         actions: read
+#         pull-requests: write
+#       uses: AardeYamz/infra-workflows/.github/workflows/preview-deploy-vercel.yml@<sha> # <tag>
+#       with:
+#         build-workflow: pr-previews.yml
+#         preview-url: https://example.com/pr-{n}/
+#         vercel-org-id: ${{ vars.VERCEL_ORG_ID }}
+#         vercel-project-id: ${{ vars.VERCEL_PREVIEWS_PROJECT_ID }}
+#       secrets:
+#         deploy-token: ${{ secrets.VERCEL_TOKEN }}
+on:
+  workflow_call:
+    inputs:
+      build-workflow:
+        description: File name of the caller's preview-build workflow (pull_request), e.g. pr-previews.yml.
+        type: string
+        required: true
+      preview-url:
+        description: Preview link for the PR comment; `{n}` is the PR number.
+        type: string
+        required: true
+      pr-path:
+        description: Where each PR is staged under `site/`; `{n}` is the PR number.
+        type: string
+        default: pr-{n}
+      main-build:
+        description: Command that builds the default branch (repo root). Empty if main-output is already committed.
+        type: string
+        default: ''
+      main-output:
+        description: Folder to publish as the default branch (what main-build writes, or a committed folder), relative to the repo root. Empty publishes only the PRs.
+        type: string
+        default: ''
+      main-dest:
+        description: Where the default branch is staged under `site/`. Empty is the site root.
+        type: string
+        default: ''
+      stage-command:
+        description: Command run after staging and before deploying (index page, headers). Gets the staged PR numbers in `site/.previews` (`<n> <sha7>` per line); delete nothing outside `site/`.
+        type: string
+        default: ''
+      install:
+        description: Install command run before main-build. Empty for none.
+        type: string
+        default: ''
+      node-version:
+        description: Node version to set up. Empty skips Node.
+        type: string
+        default: ''
+      python-version:
+        description: Python version to set up. Empty skips Python.
+        type: string
+        default: ''
+      timeout-minutes:
+        description: Timeout of the deploy job.
+        type: number
+        default: 15
+      runs-on:
+        description: Runner label. Empty means the caller's vars.RUNNER, else ubuntu-26.04.
+        type: string
+        default: ''
+      vercel-version:
+        description: Vercel CLI version to deploy with.
+        type: string
+        default: '66.6.0'
+      vercel-org-id:
+        description: Vercel team or user ID that owns the project.
+        type: string
+        required: true
+      vercel-project-id:
+        description: Vercel project to deploy to. Its production is replaced on every deploy.
+        type: string
+        required: true
+    secrets:
+      deploy-token:
+        description: Vercel token.
+        required: true
+
+permissions: {}
+
+jobs:
+  deploy:
+    permissions:
+      contents: read
+      actions: read          # lists runs and downloads their artifacts
+      pull-requests: write   # comments the preview links
+    uses: ./.github/workflows/preview-deploy.yml   # same repo and commit as this file
+    with:
+      build-workflow: ${{ inputs.build-workflow }}
+      preview-url: ${{ inputs.preview-url }}
+      pr-path: ${{ inputs.pr-path }}
+      main-build: ${{ inputs.main-build }}
+      main-output: ${{ inputs.main-output }}
+      main-dest: ${{ inputs.main-dest }}
+      stage-command: ${{ inputs.stage-command }}
+      install: ${{ inputs.install }}
+      node-version: ${{ inputs.node-version }}
+      python-version: ${{ inputs.python-version }}
+      timeout-minutes: ${{ inputs.timeout-minutes }}
+      runs-on: ${{ inputs.runs-on }}
+      deploy-env: |
+        VERCEL_CLI_VERSION=${{ inputs.vercel-version }}
+        VERCEL_ORG_ID=${{ inputs.vercel-org-id }}
+        VERCEL_PROJECT_ID=${{ inputs.vercel-project-id }}
+      deploy-command: |
+        test -n "$DEPLOY_TOKEN" || { echo "::error::Pass the secret deploy-token"; exit 1; }
+        test -n "$VERCEL_ORG_ID" && test -n "$VERCEL_PROJECT_ID" ||
+          { echo "::error::Set vercel-org-id and vercel-project-id"; exit 1; }
+        # The CLI reads the org and project from the environment.
+        npx --yes "vercel@$VERCEL_CLI_VERSION" deploy site --prod --yes --token "$DEPLOY_TOKEN"
+    secrets:
+      deploy-token: ${{ secrets.deploy-token }}

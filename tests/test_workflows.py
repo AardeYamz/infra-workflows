@@ -275,13 +275,50 @@ class DispatchAfterMergeTest(StepTest):
         self.assertEqual((r.returncode, started), (1, []))
 
 
-class PreviewDeployTest(StepTest):
+def block(workflow, key):
+    """The `key: |` block a wrapper passes to preview-deploy.yml."""
+    with open(os.path.join(WORKFLOWS, workflow), encoding="utf-8") as f:
+        found = re.findall(rf"^      {key}: \|\n((?:        .*\n)+)", f.read(), re.M)
+    assert len(found) == 1, f"{workflow}: expected one {key} block, found {len(found)}"
+    return textwrap.dedent(found[0])
+
+
+def names(workflow, section):
+    """The input names of a workflow_call workflow."""
+    with open(os.path.join(WORKFLOWS, workflow), encoding="utf-8") as f:
+        text = re.search(rf"^    {section}:\n(.*?)(?=^    \S|^\S)", f.read(), re.M | re.S).group(1)
+    return set(re.findall(r"^      ([\w-]+):$", text, re.M))
+
+
+class PreviewDeployWrapperTest(unittest.TestCase):
+    def test_wrappers_pass_on_every_base_input(self):
+        shared = names("preview-deploy.yml", "inputs") - {"deploy-command", "deploy-env"}
+        for workflow in ("preview-deploy-cloudflare.yml", "preview-deploy-vercel.yml"):
+            self.assertLessEqual(shared, names(workflow, "inputs"), workflow)
+            with open(os.path.join(WORKFLOWS, workflow), encoding="utf-8") as f:
+                text = f.read()
+            for name in shared:
+                self.assertIn(f"      {name}: ${{{{ inputs.{name} }}}}\n", text, workflow)
+            # Values reach the command through the environment, never pasted into the script.
+            self.assertNotIn("${{", block(workflow, "deploy-command"), workflow)
+
+
+class HostDeployTest(StepTest):
+    """Runs a wrapper's deploy command the way preview-deploy.yml's Deploy step does."""
+
     workflow = "preview-deploy.yml"
+    wrapper = None
+    defaults = {}
 
     def deploy(self, **env):
-        base = {"DEPLOY": "", "DEPLOY_ENV": "", "DEPLOY_TOKEN": "tok", "DEPLOY_ACCOUNT_ID": "acc",
-                "WRANGLER_VERSION": "1.2.3", "ACCESS_GATED": "false", "ACCESS_AUD": ""}
-        return self.run_step("Deploy", **dict(base, **env))
+        base = {"DEPLOY": block(self.wrapper, "deploy-command"), "DEPLOY_ENV": "", "DEPLOY_TOKEN": "tok",
+                "DEPLOY_ACCOUNT_ID": "acc"}
+        return self.run_step("Deploy", **dict(base, **{**self.defaults, **env}))
+
+
+class CloudflareDeployTest(HostDeployTest):
+    wrapper = "preview-deploy-cloudflare.yml"
+    defaults = {"WRANGLER_VERSION": "1.2.3", "ACCESS_GATED": "false", "ACCESS_AUD": ""}
 
     def test_public_site_deploys_with_the_pinned_wrangler(self):
         r = self.deploy(ACCESS_AUD="ignored")
@@ -298,9 +335,21 @@ class PreviewDeployTest(StepTest):
             r = self.deploy(**env)
             self.assertEqual((r.returncode, r.calls), (1, []), env)
 
-    def test_a_deploy_command_replaces_the_cloudflare_default(self):
-        r = self.deploy(DEPLOY='test "$NAME" = x', DEPLOY_ENV="NAME=x", ACCESS_GATED="true", DEPLOY_ACCOUNT_ID="")
-        self.assertEqual((r.returncode, r.calls), (0, []), r.stdout)
+
+class VercelDeployTest(HostDeployTest):
+    wrapper = "preview-deploy-vercel.yml"
+    defaults = {"VERCEL_CLI_VERSION": "1.2.3", "VERCEL_ORG_ID": "org", "VERCEL_PROJECT_ID": "proj",
+                "CLOUDFLARE_API_TOKEN": "", "CLOUDFLARE_ACCOUNT_ID": ""}
+
+    def test_deploys_site_with_the_pinned_cli(self):
+        r = self.deploy()
+        self.assertEqual(r.returncode, 0, r.stdout)
+        self.assertEqual(r.calls[0][:9], ["npx", "--yes", "vercel@1.2.3", "deploy", "site", "--prod", "--yes", "--token", "tok"])
+
+    def test_missing_settings_stop_the_deploy(self):
+        for env in ({"DEPLOY_TOKEN": ""}, {"VERCEL_ORG_ID": ""}, {"VERCEL_PROJECT_ID": ""}):
+            r = self.deploy(**env)
+            self.assertEqual((r.returncode, r.calls), (1, []), env)
 
 
 if __name__ == "__main__":

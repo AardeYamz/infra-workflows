@@ -1,9 +1,11 @@
 name: Preview deploy
 
 # Publishes every open same-repo PR from the builds preview-build.yml keeps as artifacts (`pr-<n>-<sha>`), optionally with
-# the default branch built alongside, deploys the result, and comments the preview link on each PR. With no deploy-command
-# it deploys to a Cloudflare Worker (`wrangler deploy`, using the caller's wrangler.jsonc). A deploy
+# the default branch built alongside, runs the caller's deploy command, and comments the preview link on each PR. A deploy
 # replaces the whole site, so a PR that is closed or merged drops out on the next one; there is nothing to clean up.
+#
+# This is the host-neutral base. Cloudflare and Vercel callers use preview-deploy-cloudflare.yml or
+# preview-deploy-vercel.yml, which call this with their host's deploy command; call it directly only for another host.
 #
 # The caller has only `workflow_dispatch` and `push` to the default branch as triggers, so no PR event reaches it and the
 # deploy token never meets PR code: the deploy job only unzips built files and uploads them. The default branch's own build
@@ -38,20 +40,13 @@ name: Preview deploy
 #         preview-url: https://example.com/pr-{n}/
 #         node-version: 24
 #         install: npm ci
-#         access-gated: true               # Cloudflare behind Access: pass the repo variable ACCESS_AUD to the Worker
-#       secrets:
-#         deploy-token: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-#         deploy-account-id: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-#
-# Any other host sets its own command instead of the Cloudflare default:
-#       with:
 #         deploy-command: npx --yes vercel@66.6.0 deploy site --prod --yes --token "$DEPLOY_TOKEN"
 #       secrets:
 #         deploy-token: ${{ secrets.VERCEL_TOKEN }}
 #
 # The site is staged in `site/`: the default branch's build at `site/<main-dest>`, each PR at `site/<pr-path>`. `stage-command`
-# runs after staging (index page, headers, `_headers`) and the deploy after that. A `deploy-command` gets DEPLOY_TOKEN and
-# DEPLOY_ACCOUNT_ID in its environment. The commands come from the caller, never from a PR.
+# runs after staging (index page, headers, `_headers`) and `deploy-command` after that, with DEPLOY_TOKEN and DEPLOY_ACCOUNT_ID
+# in its environment. The commands come from the caller, never from a PR.
 on:
   workflow_call:
     inputs:
@@ -60,17 +55,9 @@ on:
         type: string
         required: true
       deploy-command:
-        description: Command that publishes `site/`, run in the repo root, with DEPLOY_TOKEN, DEPLOY_ACCOUNT_ID and deploy-env set. Empty runs `wrangler deploy` (Cloudflare).
+        description: Command that publishes `site/`, run in the repo root. DEPLOY_TOKEN, DEPLOY_ACCOUNT_ID and deploy-env are set.
         type: string
-        default: ''
-      wrangler-version:
-        description: Wrangler version for the Cloudflare deploy (empty deploy-command).
-        type: string
-        default: '4.169.1'
-      access-gated:
-        description: Cloudflare deploy only. Pass the caller's repo variable ACCESS_AUD to the Worker, and fail if it is unset.
-        type: boolean
-        default: false
+        required: true
       preview-url:
         description: Preview link for the PR comment; `{n}` is the PR number.
         type: string
@@ -296,26 +283,10 @@ jobs:
           DEPLOY_ENV: ${{ inputs.deploy-env }}
           DEPLOY_TOKEN: ${{ secrets.deploy-token }}
           DEPLOY_ACCOUNT_ID: ${{ secrets.deploy-account-id }}
-          WRANGLER_VERSION: ${{ inputs.wrangler-version }}
-          ACCESS_GATED: ${{ inputs.access-gated }}
-          ACCESS_AUD: ${{ vars.ACCESS_AUD }}   # the caller's repo variable
         run: |
           rm -f site/.previews
           while IFS= read -r kv; do test -n "$kv" && export "${kv?}"; done <<< "$DEPLOY_ENV"
-          if test -n "$DEPLOY"; then
-            eval "$DEPLOY"
-          else
-            test -n "$DEPLOY_TOKEN" && test -n "$DEPLOY_ACCOUNT_ID" ||
-              { echo "::error::Pass the secrets deploy-token and deploy-account-id"; exit 1; }
-            args=(deploy)
-            if test "$ACCESS_GATED" = true; then
-              # The Worker refuses every request without it, so fail here rather than deploy a dark site.
-              test -n "$ACCESS_AUD" || { echo "::error::Set the repo variable ACCESS_AUD"; exit 1; }
-              args+=(--var "ACCESS_AUD:$ACCESS_AUD")
-            fi
-            CLOUDFLARE_API_TOKEN="$DEPLOY_TOKEN" CLOUDFLARE_ACCOUNT_ID="$DEPLOY_ACCOUNT_ID" \
-              npx --yes "wrangler@$WRANGLER_VERSION" "${args[@]}"
-          fi
+          eval "$DEPLOY"
 
       # A marker finds this workflow's own comment; --edit-last would overwrite whichever bot comment is newest (sync-prs
       # also comments).
