@@ -91,3 +91,4 @@ jobs:
       tests: >-
         [{"name": "node", "run": "node --version"},
          {"name": "shell", "run": "echo parallel", "install": "true"}]
+# test only: a workflow change on the base
