@@ -1,5 +1,10 @@
-name: Merge the default branch into PRs
+name: Merge the default branch into PRs (deprecated)
 
+# DEPRECATED since 2026-11-30: no repo calls this. infra-sites' bulk-repos.yml merges the default branch into every open PR
+# a few times a day instead (scripts/github/repos.py sync-prs), with a GitHub App token. Kept, and still working, in case a repo needs
+# to do this on its own again; do not add a caller without a reason. It runs on GITHUB_TOKEN, so it cannot push a merge that
+# changes workflow files, its push leaves the PR's pull_request runs held for approval, and it ignores the no-sync label.
+#
 # After a push to the base branch, merges it into each open PR branch that is behind. A PR whose merge conflicts is left
 # untouched: the run shows a warning and the PR gets a comment (once per base commit). Fork PRs are skipped (the token
 # cannot push to them), and so are Dependabot PRs (it rebases them itself and stops once someone else has pushed).
