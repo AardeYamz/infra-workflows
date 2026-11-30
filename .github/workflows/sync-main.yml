@@ -1,7 +1,7 @@
 name: Sync PRs
 
-# After a merge to main, merges main into each open PR branch that is behind, then runs the self-test on it (a push made
-# with GITHUB_TOKEN does not trigger pull_request workflows, so the new head would otherwise have no checks).
+# After a merge to main, merges main into each open PR branch that is behind. The push is made with the automation GitHub
+# App, so it may carry workflow changes and starts the PR's own checks.
 # Calls the reusable sync-prs.yml from this same commit.
 on:
   push:
@@ -20,7 +20,10 @@ jobs:
     permissions:
       contents: write       # pushes the merge commit
       pull-requests: write  # comments on a PR that conflicts
-      actions: write        # dispatches selftest.yml
+      actions: write        # required by the called job
     uses: ./.github/workflows/sync-prs.yml
     with:
-      dispatch-workflows: selftest.yml
+      dispatch-workflows: selftest.yml   # only used if the App credentials below are removed
+      app-client-id: ${{ vars.APP_CLIENT_ID }}
+    secrets:
+      app-private-key: ${{ secrets.APP_PRIVATE_KEY }}

@@ -1,4 +1,4 @@
-"""Runs the logic of the templates that change things (merge, comment, dispatch) against a stand-in `gh`.
+"""Runs the logic of the templates that change things (merge, comment, dispatch, push) against a stand-in `gh`.
 
 selftest.yml cannot run them for real: they would merge PRs and start deploys. Each test takes a step's `if:` or `run:`
 from the workflow file itself, so an edit there is what gets tested.
@@ -24,6 +24,7 @@ jq -cn '$ARGS.positional' --args -- "$@" >> "$FAKE_LOG"
 case "$1 $2" in
   "pr merge") exit "${FAKE_MERGE_EXIT:-0}" ;;
   "pr view") echo "$FAKE_MERGED_BY" ;;
+  "pr list") echo "$FAKE_PRS" ;;
   "pr checks") echo "$FAKE_CHECKS" ;;
   "pr comment") exit "${FAKE_COMMENT_EXIT:-0}" ;;
   "api --paginate") printf '%s' "$FAKE_COMMENT_IDS"; exit "${FAKE_LIST_EXIT:-0}" ;;
@@ -85,7 +86,7 @@ class StepTest(unittest.TestCase):
         if missing:
             raise unittest.SkipTest(f"not installed: {missing}")
 
-    def run_step(self, name, **env):
+    def run_step(self, name, cwd=None, **env):
         script = textwrap.dedent(step(self.workflow, name).split("        run: |\n", 1)[1])
         with tempfile.TemporaryDirectory() as tmp:
             for tool, body in (("gh", FAKE_GH), ("sleep", "#!/usr/bin/env bash\n")):
@@ -96,7 +97,7 @@ class StepTest(unittest.TestCase):
             for path in files.values():
                 open(path, "w").close()
             full = dict(os.environ, RUNNER_TEMP=tmp, PATH=tmp + os.pathsep + os.environ["PATH"], **files, **env)
-            r = subprocess.run(["bash", "-e", "-c", script], env=full, capture_output=True, text=True, timeout=60)
+            r = subprocess.run(["bash", "-e", "-c", script], cwd=cwd, env=full, capture_output=True, text=True, timeout=60)
             with open(files["FAKE_LOG"], encoding="utf-8") as f:
                 r.calls = [json.loads(line) for line in f]
             with open(files["GITHUB_OUTPUT"], encoding="utf-8") as f:
@@ -245,6 +246,53 @@ class BumpMergeTest(StepTest):
     def test_a_failed_run_neither_comments_nor_merges(self):
         r, comments, merges = self.merge("success", "failure")
         self.assertEqual((r.returncode, comments, merges), (1, [], []))
+
+
+class SyncPrsTest(StepTest):
+    """The merge step against a local origin: one PR branch behind a base that changed a workflow file."""
+
+    workflow = "sync-prs.yml"
+
+    def sync(self, app_token):
+        with tempfile.TemporaryDirectory() as repo_dir:
+            origin, work = os.path.join(repo_dir, "origin.git"), os.path.join(repo_dir, "work")
+            env = dict(os.environ, GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@t", GIT_COMMITTER_NAME="t",
+                       GIT_COMMITTER_EMAIL="t@t", GIT_CONFIG_GLOBAL=os.devnull)
+
+            def git(*args, cwd=work):
+                return subprocess.run(["git", *args], cwd=cwd, env=env, check=True, capture_output=True, text=True).stdout
+
+            def commit(path):
+                os.makedirs(os.path.dirname(os.path.join(work, path)), exist_ok=True)
+                with open(os.path.join(work, path), "w", encoding="utf-8") as f:
+                    f.write(path)
+                git("add", "-A")
+                git("commit", "-qm", path)
+
+            git("init", "-q", "--bare", "-b", "main", origin, cwd=repo_dir)
+            git("clone", "-q", origin, work, cwd=repo_dir)
+            commit("a.txt")
+            git("push", "-q", "origin", "HEAD:main", "HEAD:feat")
+            commit(".github/workflows/ci.yml")
+            git("push", "-q", "origin", "HEAD:main")
+            r = self.run_step("Merge the base branch into each open PR", cwd=work, BASE="main", CI_OWNED="",
+                              DISPATCH="ci.yml", DISPATCH_ON_BASE="", GH_TOKEN="job", APP_TOKEN=app_token,
+                              FAKE_PRS="1 feat", GIT_CONFIG_GLOBAL=os.devnull)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            r.updated = git("rev-list", "--count", "feat..main", cwd=origin).strip() == "0"
+            return r
+
+    def test_without_the_app_a_workflow_change_is_not_pushed(self):
+        r = self.sync("")
+        self.assertFalse(r.updated)
+        self.assertIn("Workflow change", r.stdout)
+        self.assertIn("updated=0", r.outputs)
+
+    def test_the_app_pushes_a_workflow_change_and_dispatches_nothing(self):
+        r = self.sync("app")
+        self.assertTrue(r.updated, r.stdout)
+        self.assertIn("updated=1", r.outputs)
+        self.assertEqual(self.made(r, "workflow", "run"), [])
 
 
 class DispatchAfterMergeTest(StepTest):

@@ -3,7 +3,12 @@ name: Merge the default branch into PRs
 # After a push to the base branch, merges it into each open PR branch that is behind. A PR whose merge conflicts is left
 # untouched: the run shows a warning and the PR gets a comment (once per base commit). Fork PRs are skipped (the token
 # cannot push to them), and so are Dependabot PRs (it rebases them itself and stops once someone else has pushed).
-# A merge that would bring in a change to .github/workflows/** is not pushed: GITHUB_TOKEN may not push workflow changes.
+#
+# GitHub App (app-client-id and the secret app-private-key, optional): the merge is pushed with a one-hour token for the
+# caller's repo (Contents and Workflows write), so it may bring in changes to .github/workflows/** and it starts the PR's
+# pull_request runs itself, which is why dispatch-workflows is then not run. The App must be installed on the repo.
+# Without it the push uses GITHUB_TOKEN, which may not push workflow changes (such a merge is skipped with a warning) and
+# starts no pull_request runs (hence dispatch-workflows).
 # One PR that cannot be updated (a failed fetch, a rejected push) is a warning, and the loop goes on to the next PR.
 #
 # Caller: a job in the repo's ci.yml (which has `push: branches: [main]` and `workflow_dispatch`):
@@ -23,6 +28,9 @@ name: Merge the default branch into PRs
 #         ci-owned-paths: src/version.txt dist        # or a glob: '20*/*/version.txt'
 #         dispatch-workflows: build-test.yml security.yml   # run on each updated PR branch
 #         dispatch-on-base: deploy.yml                # run once on the base branch if any PR was updated
+#         app-client-id: ${{ vars.APP_CLIENT_ID }}    # optional: push as a GitHub App (see above)
+#       secrets:
+#         app-private-key: ${{ secrets.APP_PRIVATE_KEY }}
 on:
   workflow_call:
     inputs:
@@ -39,8 +47,8 @@ on:
       dispatch-workflows:
         description: >-
           Space-separated workflow files to run with workflow_dispatch on each branch this updates. A push made with
-          GITHUB_TOKEN does not trigger pull_request workflows, so without this the new head has no checks. The caller
-          must grant actions: write.
+          GITHUB_TOKEN does not trigger pull_request workflows, so without this the new head has no checks. Not run
+          when app-client-id is set, because the App's push triggers them. The caller must grant actions: write.
         type: string
         default: ''
       dispatch-on-base:
@@ -49,10 +57,20 @@ on:
           that republishes every PR's preview). The caller must grant actions: write.
         type: string
         default: ''
+      app-client-id:
+        description: >-
+          Client ID of a GitHub App installed on the caller's repo with Contents and Workflows write. Set it, with the
+          secret app-private-key, to push merges as the App. Empty pushes with GITHUB_TOKEN.
+        type: string
+        default: ''
       runs-on:
         description: Runner label. Empty means the caller's vars.RUNNER, else ubuntu-26.04.
         type: string
         default: ''
+    secrets:
+      app-private-key:
+        description: Private key of the app-client-id App.
+        required: false
 
     outputs:
       updated:
@@ -80,6 +98,17 @@ jobs:
     outputs:
       updated: ${{ steps.merge.outputs.updated }}
     steps:
+      # Limited to the caller's repo (the action's default) and to what the push needs; gh calls keep GITHUB_TOKEN.
+      - name: Mint a GitHub App token for the push
+        id: app
+        if: inputs.app-client-id != ''
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ inputs.app-client-id }}
+          private-key: ${{ secrets.app-private-key }}
+          permission-contents: write
+          permission-workflows: write
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.base }}
@@ -88,9 +117,11 @@ jobs:
 
       - name: Merge the base branch into each open PR
         id: merge
+        env:
+          APP_TOKEN: ${{ steps.app.outputs.token }}
         run: |
           set -f   # ci-owned-paths may hold globs for git, which the shell must not expand
-          auth=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)
+          auth=$(printf 'x-access-token:%s' "${APP_TOKEN:-$GH_TOKEN}" | base64 -w0)
           export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="http.https://github.com/.extraheader"
           export GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $auth"
           git config user.name "github-actions[bot]"
@@ -122,7 +153,7 @@ jobs:
               fi
               continue
             fi
-            if [ -n "$(git diff --name-only "$tip" HEAD -- .github/workflows)" ]; then
+            if [ -z "$APP_TOKEN" ] && [ -n "$(git diff --name-only "$tip" HEAD -- .github/workflows)" ]; then
               git reset -q --hard "$tip"
               echo "::warning title=Workflow change::PR #$n ($branch) would take a change to .github/workflows from $BASE, which this token cannot push; not updated. Merge $BASE in by hand."
               continue
@@ -130,6 +161,8 @@ jobs:
             if git push --quiet origin "HEAD:refs/heads/$branch"; then
               echo "#$n ($branch) updated"
               updated=$((updated + 1))
+              # The App's push starts the pull_request runs; dispatching as well would run everything twice.
+              [ -z "$APP_TOKEN" ] || continue
               for wf in $DISPATCH; do
                 gh workflow run "$wf" --ref "$branch" || echo "::warning::could not dispatch $wf on $branch"
               done
