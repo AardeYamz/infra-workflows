@@ -72,6 +72,17 @@ class AutoMergeRulesTest(unittest.TestCase):
                                  "success" in (first, second))
 
 
+# Answers HCP Terraform's workspace and run list calls, logging each command line.
+FAKE_CURL = r"""#!/usr/bin/env bash
+echo "$*" >> "$FAKE_CURL_LOG"
+case "${@: -1}" in
+  */organizations/*) echo '{"data":{"id":"ws-1"}}' ;;
+  */runs\?*) printf '%s' "$FAKE_TF_RUNS" ;;
+  *) exit 99 ;;
+esac
+"""
+
+
 class StepTest(unittest.TestCase):
     """Base class: runs one step's script the way the runner does, with `gh` and `sleep` replaced."""
 
@@ -88,11 +99,12 @@ class StepTest(unittest.TestCase):
     def run_step(self, name, **env):
         script = textwrap.dedent(step(self.workflow, name).split("        run: |\n", 1)[1])
         with tempfile.TemporaryDirectory() as tmp:
-            for tool, body in (("gh", FAKE_GH), ("sleep", "#!/usr/bin/env bash\n")):
+            for tool, body in (("gh", FAKE_GH), ("curl", FAKE_CURL), ("sleep", "#!/usr/bin/env bash\n")):
                 with open(os.path.join(tmp, tool), "w", encoding="utf-8") as f:
                     f.write(body)
                 os.chmod(os.path.join(tmp, tool), 0o755)
             files = {n: os.path.join(tmp, n) for n in ("FAKE_LOG", "GITHUB_OUTPUT", "GITHUB_STEP_SUMMARY")}
+            files["FAKE_CURL_LOG"] = os.path.join(tmp, "FAKE_CURL_LOG")
             for path in files.values():
                 open(path, "w").close()
             full = dict(os.environ, RUNNER_TEMP=tmp, PATH=tmp + os.pathsep + os.environ["PATH"], **files, **env)
@@ -101,6 +113,10 @@ class StepTest(unittest.TestCase):
                 r.calls = [json.loads(line) for line in f]
             with open(files["GITHUB_OUTPUT"], encoding="utf-8") as f:
                 r.outputs = f.read().split()
+            with open(files["GITHUB_STEP_SUMMARY"], encoding="utf-8") as f:
+                r.summary = f.read()
+            with open(files["FAKE_CURL_LOG"], encoding="utf-8") as f:
+                r.curls = f.read()
         self.assertNotIn("unexpected: gh", r.stderr)
         return r
 
@@ -267,6 +283,65 @@ class DispatchAfterMergeTest(StepTest):
     def test_nothing_to_start_is_an_error(self):
         r, started = self.dispatch(" ")
         self.assertEqual((r.returncode, started), (1, []))
+
+
+class TerraformRunLinkTest(StepTest):
+    workflow = "terraform-release.yml"
+    runs = "https://app.terraform.io/app/my-org/workspaces/my-ws/runs"
+    main_tf = """terraform {
+  cloud {
+    organization = "my-org"
+    workspaces {
+      name = "my-ws"
+    }
+  }
+}
+"""
+
+    @staticmethod
+    def run_list(*runs):
+        """The API's answer for (run id, commit, plan-only) runs."""
+        data, included = [], []
+        for run, sha, plan_only in runs:
+            data.append({"id": run, "attributes": {"plan-only": plan_only},
+                         "relationships": {"configuration-version": {"data": {"id": "cv-" + run}}}})
+            included.append({"id": "cv-" + run, "type": "configuration-versions",
+                             "relationships": {"ingress-attributes": {"data": {"id": "ia-" + run}}}})
+            included.append({"id": "ia-" + run, "type": "ingress-attributes", "attributes": {"commit-sha": sha}})
+        return json.dumps({"data": data, "included": included})
+
+    def link(self, token="secret-token", runs="", tf=None):
+        with tempfile.TemporaryDirectory() as root:
+            with open(os.path.join(root, "main.tf"), "w", encoding="utf-8") as f:
+                f.write(self.main_tf if tf is None else tf)
+            r = self.run_step("Link the HCP Terraform run", TF_API_TOKEN=token, TF_DIR=root, SHA="abc", FAKE_TF_RUNS=runs)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return r
+
+    def test_links_the_applyable_run_of_this_commit(self):
+        r = self.link(runs=self.run_list(("run-other", "def", False), ("run-spec", "abc", True), ("run-mine", "abc", False)))
+        self.assertIn(f"({self.runs}/run-mine)", r.summary)
+        self.assertNotIn("secret-token", r.curls + r.stdout + r.summary)
+
+    def test_links_the_run_list_when_no_run_matches(self):
+        r = self.link(runs=self.run_list(("run-other", "def", False)))
+        self.assertIn(f"({self.runs})", r.summary)
+        self.assertIn("::warning::", r.stdout)
+
+    def test_links_the_run_list_when_the_api_answers_nonsense(self):
+        r = self.link(runs="<html>")
+        self.assertIn(f"({self.runs})", r.summary)
+
+    def test_without_a_token_calls_nothing(self):
+        r = self.link(token="")
+        self.assertIn(f"({self.runs})", r.summary)
+        self.assertEqual(r.curls, "")
+        self.assertNotIn("::warning::", r.stdout)
+
+    def test_no_cloud_block_means_no_link(self):
+        r = self.link(tf='terraform {}\n')
+        self.assertEqual(r.summary, "")
+        self.assertEqual(r.curls, "")
 
 
 if __name__ == "__main__":
