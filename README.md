@@ -104,12 +104,13 @@ npm ci --prefix ../infra-workflows/d2-lint && node ../infra-workflows/d2-lint/li
 
 ## Consumers
 
-All private except v3.yannislam.org and oneplus-dodge-updater. How each is built, with which keys: `docs/gitops.md` in the private dev-repos. None calls the deprecated `sync-prs`. Adding one: add its caller, then add it to repos.json in the private [dev-repos](https://github.com/AardeYamz/dev-repos) (the one repo list, also read by infra-sites) and to the GitHub App's installation, then run **Bump consumers** by hand (editing the list releases nothing, so nothing else gets a PR).
+All private except v3.yannislam.org, oneplus-dodge-updater and lam-yan-lik. lam-yan-lik is not in repos.json: Dependabot repins it. How each is built, with which keys: `docs/gitops.md` in the private dev-repos. None calls the deprecated `sync-prs`. Adding one: add its caller, then add it to repos.json in the private [dev-repos](https://github.com/AardeYamz/dev-repos) (the one repo list, also read by infra-sites) and to the GitHub App's installation, then run **Bump consumers** by hand (editing the list releases nothing, so nothing else gets a PR).
 
 | Repo | Calls |
 |---|---|
 | [yl-37-bestick-rd](https://github.com/AardeYamz/yl-37-bestick-rd) | `actionlint`, `dependabot-auto-merge`, `diagram-lint`, `dispatch-after-merge`, `preview-build`, `preview-deploy` |
-| [lam-yan-lik](https://github.com/AardeYamz/lam-yan-lik), [yl-timeline](https://github.com/AardeYamz/yl-timeline), [yl-trips](https://github.com/AardeYamz/yl-trips) | `actionlint`, `dependabot-auto-merge`, `diagram-lint`, `dispatch-after-merge`, `preview-build`, `preview-deploy` |
+| [lam-yan-lik](https://github.com/AardeYamz/lam-yan-lik) | `ci`, `dependabot-auto-merge`, `dispatch-after-merge`, `preview-build`, `preview-deploy`, `retry-failed` |
+| [yl-timeline](https://github.com/AardeYamz/yl-timeline), [yl-trips](https://github.com/AardeYamz/yl-trips) | `actionlint`, `dependabot-auto-merge`, `diagram-lint`, `dispatch-after-merge`, `preview-build`, `preview-deploy` |
 | [v3.yannislam.org](https://github.com/AardeYamz/v3.yannislam.org) | `actionlint`, `dependabot-auto-merge`, `dependency-review`, `diagram-lint`, `preview-build`, `preview-deploy`, `zizmor` |
 | [yl-theme](https://github.com/AardeYamz/yl-theme) | `actionlint`, `dependabot-auto-merge`, `diagram-lint` |
 | [infra-sites](https://github.com/AardeYamz/infra-sites) | `actionlint`, `dependabot-auto-merge`, `diagram-lint`, `zizmor` |
