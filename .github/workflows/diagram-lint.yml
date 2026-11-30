@@ -7,6 +7,9 @@ name: Diagram lint
 #       uses: AardeYamz/infra-workflows/.github/workflows/diagram-lint.yml@<sha> # <tag>
 #       with:
 #         d2: true
+# On a pull request or push, a job lints only when a *.md or *.d2 file changed; otherwise it passes after one API call, so
+# required checks still report. Any other event, a list of 300 files or more, or a failed call lints. A new linter release
+# therefore reaches a repo's diagrams at its next diagram change or manual run; `changed-only: false` lints every time.
 # The linters are pinned below by SHA; bump them here, once, when mermaid-lint/ or d2-lint/ change.
 on:
   workflow_call:
@@ -19,6 +22,10 @@ on:
         description: Lint tracked .d2 files and ```d2 blocks in tracked Markdown.
         type: boolean
         default: false
+      changed-only:
+        description: Skip linting when a pull request or push changes no *.md or *.d2 file.
+        type: boolean
+        default: true
       runs-on:
         description: Runner label. Empty means the caller's vars.RUNNER, else ubuntu-26.04.
         type: string
@@ -33,17 +40,66 @@ jobs:
     runs-on: ${{ inputs.runs-on || vars.RUNNER || 'ubuntu-26.04' }}
     timeout-minutes: 15
     steps:
+      - name: Did a diagram file change?
+        id: changed
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CHANGED_ONLY: ${{ inputs.changed-only }}
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          lint=true
+          # A new branch's push has an all-zero `before`. The compare API lists at most 300 files: the first line is the count.
+          if [ "$CHANGED_ONLY" = true ] && [[ $BASE =~ [1-9a-f] ]]; then
+            if files=$(gh api "repos/$GITHUB_REPOSITORY/compare/$BASE...$HEAD" --jq '(.files | length), .files[].filename'); then
+              if [ "${files%%$'\n'*}" -lt 300 ] && ! grep -qE '\.(md|d2)$' <<< "$files"; then
+                lint=false
+                echo "No *.md or *.d2 file changed: nothing to lint."
+              fi
+            else
+              echo "Could not list the changed files: linting."
+            fi
+          fi
+          echo "lint=$lint" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.changed.outputs.lint == 'true'
         with:
           persist-credentials: false
       - uses: AardeYamz/infra-workflows/mermaid-lint@5fd26095ad2ee2a5c6cc333e3ba85ffdb8da130f # 5fd2609 (initial import)
+        if: steps.changed.outputs.lint == 'true'
 
   d2:
     if: inputs.d2
     runs-on: ${{ inputs.runs-on || vars.RUNNER || 'ubuntu-26.04' }}
     timeout-minutes: 15
     steps:
+      # The same step as in `mermaid`: keep them alike.
+      - name: Did a diagram file change?
+        id: changed
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CHANGED_ONLY: ${{ inputs.changed-only }}
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          lint=true
+          # A new branch's push has an all-zero `before`. The compare API lists at most 300 files: the first line is the count.
+          if [ "$CHANGED_ONLY" = true ] && [[ $BASE =~ [1-9a-f] ]]; then
+            if files=$(gh api "repos/$GITHUB_REPOSITORY/compare/$BASE...$HEAD" --jq '(.files | length), .files[].filename'); then
+              if [ "${files%%$'\n'*}" -lt 300 ] && ! grep -qE '\.(md|d2)$' <<< "$files"; then
+                lint=false
+                echo "No *.md or *.d2 file changed: nothing to lint."
+              fi
+            else
+              echo "Could not list the changed files: linting."
+            fi
+          fi
+          echo "lint=$lint" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.changed.outputs.lint == 'true'
         with:
           persist-credentials: false
       - uses: AardeYamz/infra-workflows/d2-lint@5fd26095ad2ee2a5c6cc333e3ba85ffdb8da130f # 5fd2609 (initial import)
+        if: steps.changed.outputs.lint == 'true'

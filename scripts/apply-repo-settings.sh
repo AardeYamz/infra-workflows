@@ -2,6 +2,8 @@
 # Applies .github/repo-settings.json to this repo and every repo in AardeYamz/dev-repos repos.json
 # (or to the repos given as arguments, as `name` or `owner/name`). Needs `gh` logged in with admin on them.
 # Repo settings can't be set from workflow YAML, so run this by hand after changing the JSON or adding a consumer.
+# It also turns on "Require actions to be pinned to a full-length commit SHA" (Settings > Actions > General), keeping each
+# repo's allowed-actions choice: every `uses:` must be a SHA pin, so a later edit cannot slip in a moving tag.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 owner=AardeYamz
@@ -15,7 +17,9 @@ fi
 
 for r in "${repos[@]}"; do
   [[ $r == */* ]] || r="$owner/$r"
-  if gh api -X PATCH "repos/$r" --input .github/repo-settings.json --silent; then
+  if gh api -X PATCH "repos/$r" --input .github/repo-settings.json --silent \
+    && allowed=$(gh api "repos/$r/actions/permissions" --jq .allowed_actions) \
+    && gh api -X PUT "repos/$r/actions/permissions" -F enabled=true -f allowed_actions="$allowed" -F sha_pinning_required=true --silent; then
     echo "ok   $r"
   else
     echo "FAIL $r" >&2

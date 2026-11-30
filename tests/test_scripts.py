@@ -1,5 +1,6 @@
 """Smoke tests for scripts/: Node syntax, relocate.mjs argument checks, and the worktrees.py, repos.py and projects.py command lines."""
 import glob
+import json
 import os
 import shutil
 import subprocess
@@ -180,6 +181,53 @@ class SyncPrTest(unittest.TestCase):
         import repos
         os.environ.update(GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@t", GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@t")
         return repos.sync_pr(self.repo, "main", 1, "feat", ci_owned, apply)
+
+    def test_ci_owned_paths_list_wins_over_the_repos_own_workflow(self):
+        import repos
+        os.makedirs(os.path.join(self.repo, ".github", "workflows"))
+        self.commit({".github/workflows/sync-prs.yml": "      ci-owned-paths: src/v.txt dist   # note\n"}, "caller")
+        self.git(self.repo, "push", "-q", "origin", "HEAD:main")
+        self.assertEqual(repos.ci_owned_paths(self.repo, "main", "o/r", {}), ["src/v.txt", "dist"])
+        path = os.path.join(self.repo, "list.json")
+        with open(path, "w") as f:
+            json.dump([{"repo": "r", "ci-owned-paths": ["20*/v.txt"]}, {"repo": "other"}], f)
+        listed = repos.load_ci_owned(path)
+        self.assertEqual(listed, {"r": ["20*/v.txt"]})
+        self.assertEqual(repos.ci_owned_paths(self.repo, "main", "o/r", listed), ["20*/v.txt"])
+
+    def test_conflict_comment_once_per_head(self):
+        import repos
+        calls, bodies = [], [""]
+
+        def fake(*args):
+            calls.append(args)
+            return (0, bodies[0], "") if args[0] == "api" else (0, "", "")
+        real, repos.gh = repos.gh, fake
+        try:
+            repos.comment_conflict("o/r", 1, "main", "abc")
+            self.assertEqual([c[:2] for c in calls if c[0] == "pr"], [("pr", "comment")])
+            bodies[0], calls[:] = "<!-- sync-prs:abc -->\nold", []
+            repos.comment_conflict("o/r", 1, "main", "abc")
+            self.assertEqual([c for c in calls if c[0] == "pr"], [])
+            repos.comment_conflict("o/r", 1, "main", "def")  # the branch moved and still conflicts
+            self.assertEqual(len([c for c in calls if c[0] == "pr"]), 1)
+        finally:
+            repos.gh = real
+
+    def test_conflicts_fail_the_run_only_without_comment(self):
+        import repos
+        saved = repos.targets, repos.open_prs, repos.comment_conflict
+        said = []
+        repos.targets = lambda args: [(self.repo, "main", "o/r")]
+        repos.open_prs = lambda name: [(1, "feat", "main", None)]
+        repos.comment_conflict = lambda *a: said.append(a[:2])
+        try:
+            run = lambda *a: repos.main(["sync-prs", "--github", self.repo, *a])
+            self.assertEqual((run("--apply"), said), (1, []))
+            self.assertEqual((run("--comment"), said), (0, []))  # a dry run comments nothing
+            self.assertEqual((run("--apply", "--comment"), said), (0, [("o/r", 1)]))
+        finally:
+            repos.targets, repos.open_prs, repos.comment_conflict = saved
 
     def test_conflict_is_left_alone(self):
         before = self.git(self.repo, "rev-parse", "origin/feat")

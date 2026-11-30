@@ -3,13 +3,17 @@ name: Bump consumers
 # After a release tag (vX.Y.Z) is pushed, opens one PR per consumer repo that moves its pinned
 # `uses: AardeYamz/infra-workflows/...@<sha> # vX.Y.Z` lines to the new release. A repo already on it gets no PR.
 # One fixed branch (chore/workflows-bump) per consumer: a newer release updates the open PR instead of opening another.
+# A release older than the newest vX.Y.Z tag fails each repo and changes nothing, so a rerun or a slow older run cannot
+# move a repo (or its open bump PR) back; a manual run with `allow-older` does it on purpose.
 # Each PR is merged once all of its workflow runs pass (bump-repos.yml's auto-merge); a PR with a failing run stays open and fails
 # that repo's matrix job. Floating tags (v1) are ignored; only full 40-character SHA pins are rewritten.
 #
 # The repos come from repos.json in the private AardeYamz/dev-repos (every repo except this one).
-# Needs the secret CONSUMER_PAT: a fine-grained token with Contents read on dev-repos and, on the repos listed there,
-# Contents, Pull requests and Workflows write plus Actions read.
+# Tokens come from the AardeYamz automation GitHub App (variable APP_CLIENT_ID, secret APP_PRIVATE_KEY): one-hour tokens, each
+# limited to one repo and what is needed there (Contents read on dev-repos; Contents, Pull requests and Workflows write plus
+# Actions read on each consumer).
 # GITHUB_TOKEN cannot reach other repos, and PRs it opened would not start their CI.
+# Only a tag whose commit is on main is bumped to, so a tag pushed from a branch cannot reach the consumers.
 on:
   push:
     tags: ['v[0-9]+.[0-9]+.[0-9]+']
@@ -19,6 +23,10 @@ on:
         description: Release tag to bump consumers to (default is the newest vX.Y.Z tag).
         type: string
         default: ''
+      allow-older:
+        description: Bump to this tag even when a newer one exists (to roll consumers back).
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -36,11 +44,20 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - name: Mint a token to read the repo list
+        id: app
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.APP_CLIENT_ID }}
+          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: dev-repos
+          permission-contents: read
       - name: Get the repo list
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: AardeYamz/dev-repos
-          token: ${{ secrets.CONSUMER_PAT }}
+          token: ${{ steps.app.outputs.token }}
           path: list
           sparse-checkout: repos.json
           sparse-checkout-cone-mode: false
@@ -56,11 +73,14 @@ jobs:
           [ -n "$tag" ] || { [ "$REF_TYPE" = tag ] && tag="$REF_NAME"; } \
             || tag=$(git tag --list 'v[0-9]*.[0-9]*.[0-9]*' --sort=-v:refname | head -n1)
           sha=$(git rev-parse "refs/tags/$tag^{commit}")
+          git merge-base --is-ancestor "$sha" origin/main \
+            || { echo "::error::$tag ($sha) is not on main: only released commits are bumped to."; exit 1; }
           {
             echo "tag=$tag"
             echo "sha=$sha"
-            # Every listed repo but this one, whatever it is called now. One line: a step output can't span lines.
-            echo "repos=$(jq -c --arg self "$SELF" 'map(select(.repo != $self))' list/repos.json)"
+            # Every listed repo but this one, whatever it is called now. One line: a step output can't span lines. Names
+            # only: this repo's logs are public, and the rest of repos.json (runner sizing) is not theirs to show.
+            echo "repos=$(jq -c --arg self "$SELF" 'map(select(.repo != $self) | {repo})' list/repos.json)"
           } >> "$GITHUB_OUTPUT"
           echo "Bumping consumers to $tag ($sha)" >> "$GITHUB_STEP_SUMMARY"
 
@@ -72,15 +92,30 @@ jobs:
       paths: .github/workflows
       # Only full 40-character SHA pins are rewritten; floating tags (v1) are left alone. This repo replaces
       # AardeYamz/workflows (docs/naming.md in dev-repos): pins on either name are moved to this one.
+      # The check is part of the command, not of `release`: re-running failed jobs does not run `release` again. It stops
+      # the job rather than leaving the files unchanged, which would make create-pull-request close the open bump PR.
       cmd: |
+        if [ "$ALLOW_OLDER" != true ]; then
+          tags=$(git ls-remote --tags --refs --sort=-v:refname "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" 'v[0-9]*.[0-9]*.[0-9]*')
+          newest=${tags%%$'\n'*}
+          newest=${newest##*refs/tags/}
+          [ -n "$newest" ] || { echo "::error::Could not read the release tags."; exit 1; }
+          if [ "$TAG" != "$newest" ] && [ "$(printf '%s\n' "$TAG" "$newest" | sort -V | sed -n 1p)" = "$TAG" ]; then
+            echo "::error::$TAG is older than $newest: not moving this repo back."
+            exit 1
+          fi
+        fi
         shopt -s nullglob
         files=(.github/workflows/*.yml .github/workflows/*.yaml)
         [ ${#files[@]} -gt 0 ] || exit 0
         perl -pi -e 's{AardeYamz/(?:infra-)?workflows/([\w./-]+@)[0-9a-f]{40}( +# +)v\d+\.\d+\.\d+}{AardeYamz/infra-workflows/$1$ENV{SHA}$2$ENV{TAG}}g' "${files[@]}"
       title: Bump shared workflows to ${{ needs.release.outputs.tag }}
       body: Repins the `AardeYamz/infra-workflows` reusable workflows to `${{ needs.release.outputs.tag }}` (opened by that repo's Bump consumers workflow).
-      env: '{"TAG": "${{ needs.release.outputs.tag }}", "SHA": "${{ needs.release.outputs.sha }}"}'
+      env: >-
+        {"TAG": "${{ needs.release.outputs.tag }}", "SHA": "${{ needs.release.outputs.sha }}",
+        "ALLOW_OLDER": "${{ inputs.allow-older == true }}"}
       repos: ${{ needs.release.outputs.repos }}
       auto-merge: true
+      app-client-id: ${{ vars.APP_CLIENT_ID }}
     secrets:
-      consumer-pat: ${{ secrets.CONSUMER_PAT }}
+      app-private-key: ${{ secrets.APP_PRIVATE_KEY }}

@@ -5,7 +5,8 @@ name: Preview deploy
 # replaces the whole site, so a PR that is closed or merged drops out on the next one; there is nothing to clean up.
 #
 # The caller has only `workflow_dispatch` and `push` to the default branch as triggers, so no PR event reaches it and the
-# deploy token never meets PR code: this job only unzips built files and uploads them. preview-build.yml dispatches it after
+# deploy token never meets PR code: the deploy job only unzips built files and uploads them. The default branch's own build
+# (main-build) runs in a separate job without the token and passes its output as an artifact. preview-build.yml dispatches it after
 # each run. One concurrency group and no cancel-in-progress (set in the caller, below): GitHub keeps one deploy running and at
 # most one waiting and drops older waiting ones, so a burst of builds ends in one or two deploys, and each deploy lists the
 # open PRs itself when it starts, so the last one has every PR's newest build. It runs the default branch's copy of the
@@ -113,7 +114,60 @@ on:
 permissions: {}
 
 jobs:
+  # The default branch's build runs third-party code (its dependencies, which Dependabot may have merged on its own), so it
+  # runs here, with no secrets, and hands the deploy job only the built files.
+  main:
+    if: inputs.main-output != ''
+    runs-on: ${{ inputs.runs-on || vars.RUNNER || 'ubuntu-26.04' }}
+    timeout-minutes: ${{ inputs.timeout-minutes }}
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+
+      - if: inputs.node-version != ''
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ inputs.node-version }}
+          package-manager-cache: false   # the default branch's cache scope; nothing here may restore one
+
+      - if: inputs.python-version != ''
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ inputs.python-version }}
+          cache: ''
+
+      - name: Install
+        if: inputs.main-build != '' && inputs.install != ''
+        env:
+          INSTALL: ${{ inputs.install }}
+        run: eval "$INSTALL"
+
+      - name: Build the default branch
+        if: inputs.main-build != ''
+        env:
+          BUILD: ${{ inputs.main-build }}
+        run: eval "$BUILD"
+
+      - name: Check the output
+        env:
+          MAIN_OUTPUT: ${{ inputs.main-output }}
+        run: test -d "$MAIN_OUTPUT" || { echo "::error::main-output '$MAIN_OUTPUT' is not a folder"; exit 1; }
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: preview-main-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ inputs.main-output }}
+          include-hidden-files: true   # _headers, .well-known
+          if-no-files-found: error
+          retention-days: 1
+
   deploy:
+    needs: main
+    if: ${{ !cancelled() && (needs.main.result == 'success' || needs.main.result == 'skipped') }}
     runs-on: ${{ inputs.runs-on || vars.RUNNER || 'ubuntu-26.04' }}
     timeout-minutes: ${{ inputs.timeout-minutes }}
     permissions:
@@ -180,17 +234,12 @@ jobs:
           done
           echo "Staged:"; cat "$RUNNER_TEMP/staged.txt"; echo "Did not build:"; cat "$RUNNER_TEMP/skipped.txt"
 
-      - name: Install
-        if: inputs.main-build != '' && inputs.install != ''
-        env:
-          INSTALL: ${{ inputs.install }}
-        run: eval "$INSTALL"
-
-      - name: Build the default branch
-        if: inputs.main-build != ''
-        env:
-          BUILD: ${{ inputs.main-build }}
-        run: eval "$BUILD"
+      - name: Get the default branch's build
+        if: inputs.main-output != ''
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: preview-main-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/main
 
       - name: Stage site/
         env:
@@ -200,12 +249,17 @@ jobs:
         run: |
           mkdir -p site
           if test -n "$MAIN_OUTPUT"; then
-            test -d "$MAIN_OUTPUT" || { echo "::error::main-output '$MAIN_OUTPUT' is not a folder"; exit 1; }
-            mkdir -p "site/$MAIN_DEST"; cp -r "$MAIN_OUTPUT/." "site/$MAIN_DEST/"
+            mkdir -p "site/$MAIN_DEST"; cp -r "$RUNNER_TEMP/main/." "site/$MAIN_DEST/"   # built by the main job
           fi
           while read -r n sha id; do
             dir="site/${PR_PATH//\{n\}/$n}"
             gh api "repos/$GH_REPO/actions/artifacts/$id/zip" > "$RUNNER_TEMP/pr.zip"
+            # A symlink in a PR's build could point the deploy at files outside site/ (such as /proc/self/environ, which
+            # holds the deploy token once the deploy runs), so an artifact holding one is refused.
+            if zipinfo "$RUNNER_TEMP/pr.zip" | grep -q '^l'; then
+              echo "::error::Artifact $id for PR #$n contains a symlink; not staged."
+              continue
+            fi
             mkdir -p "$dir"; unzip -q -o "$RUNNER_TEMP/pr.zip" -d "$dir"
             test -f "$dir/index.html" || { echo "::warning::Artifact $id for PR #$n has no index.html"; rm -rf "$dir"; }
           done < "$RUNNER_TEMP/staged.txt"

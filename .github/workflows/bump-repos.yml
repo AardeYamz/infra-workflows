@@ -4,17 +4,18 @@ name: Bump repos
 # run updates the open PR instead of opening another). PRs are merged only with `auto-merge` (below). A repo where the command changes nothing gets
 # no PR. Used for "repin the shared workflows" (this repo's bump-consumers.yml) and "pin the newest theme" (yl-theme).
 #
-# With `auto-merge: true` the job then waits for the workflow runs on the head commit it opened (polled once a minute
+# With `auto-merge: true` the job then waits for the workflow runs on the head commit it opened (polled every 30 seconds
 # through the API, so no consumer runner is held) and merges once every run has finished green; a failed or cancelled run
-# leaves the PR open and fails this job. "Green" needs at least one run and the same all-green result on two polls in a
-# row, so a snapshot taken before the consumer's CI has queued is not mistaken for success. Checks that other apps post
-# without a workflow run are not seen. The merge uses the PAT, so the consumer's push workflows (deploys) run as usual.
+# leaves the PR open and fails this job. Just before merging it comments on the PR with the runs that passed and the commit
+# tested (once per commit; a comment that cannot be posted is only a warning). "Green" needs at least one successful run and the same all-green result on two
+# polls in a row, 15 seconds apart, so a snapshot taken before the consumer's CI has queued is not mistaken for success. Checks that other apps post
+# without a workflow run are not seen. The merge uses the App token, so the consumer's push workflows (deploys) run as usual.
 # There is no branch protection to lean on (`gh pr merge --auto` would merge on sight).
 #
-# Needs the secret CONSUMER_PAT: a fine-grained token with Contents and Pull requests write on the listed repos, plus
-# Actions read for `auto-merge`.
+# Needs a GitHub App installed on the listed repos with Contents, Pull requests and Workflows write and Actions read: each repo's
+# job mints a one-hour token for that repo only.
 # GITHUB_TOKEN cannot reach other repos, and PRs it opened would not start their CI. The command runs repo code with no
-# credentials on disk (the PAT is only handed to create-pull-request).
+# credentials on disk (the token is only handed to create-pull-request).
 #
 # Caller:
 #   jobs:
@@ -28,8 +29,9 @@ name: Bump repos
 #           [{"repo": "trips", "runtime": "python", "cmd": "python scripts/theme.py --bump", "paths": "theme.json"},
 #            {"repo": "lam-yan-lik", "runtime": "node", "cmd": "node tools/theme.js --bump", "paths": "theme.json",
 #             "notes": "Check the preview before merging."}]
+#         app-client-id: ${{ vars.APP_CLIENT_ID }}      # a GitHub App installed on the repos: a one-hour token per repo
 #       secrets:
-#         consumer-pat: ${{ secrets.CONSUMER_PAT }}
+#         app-private-key: ${{ secrets.APP_PRIVATE_KEY }}
 #
 # Each entry: repo (name under the owner), and optionally cmd (run in the checkout) and paths (space-separated, what to commit)
 # when they differ from the `cmd` and `paths` inputs, runtime (node, python or empty) and notes (appended to the PR body). `env` is a JSON object of extra environment for every cmd.
@@ -76,6 +78,10 @@ on:
         description: How long to wait for a PR's checks before giving up, in minutes (with auto-merge, at most 120).
         type: number
         default: 60
+      app-client-id:
+        description: Client ID of a GitHub App installed on the listed repos. With secret app-private-key, each repo gets a one-hour token limited to it (Contents, Pull requests and Workflows write, Actions read).
+        type: string
+        required: true
       owner:
         description: Owner of the listed repos. Empty means this repo's owner.
         type: string
@@ -85,8 +91,8 @@ on:
         type: string
         default: ''
     secrets:
-      consumer-pat:
-        description: Fine-grained token with Contents and Pull requests write on the listed repos (plus Actions read for auto-merge).
+      app-private-key:
+        description: Private key of the app-client-id App.
         required: true
 
 permissions:
@@ -101,10 +107,23 @@ jobs:
       matrix:
         entry: ${{ fromJSON(inputs.repos) }}
     steps:
+      - name: Mint a token for this repo
+        id: app
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ inputs.app-client-id }}
+          private-key: ${{ secrets.app-private-key }}
+          owner: ${{ inputs.owner || github.repository_owner }}
+          repositories: ${{ matrix.entry.repo }}
+          permission-contents: write
+          permission-pull-requests: write
+          permission-workflows: write
+          permission-actions: read          # the PR's workflow runs, for auto-merge
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: ${{ inputs.owner || github.repository_owner }}/${{ matrix.entry.repo }}
-          token: ${{ secrets.consumer-pat }}
+          token: ${{ steps.app.outputs.token }}
           persist-credentials: false
 
       - if: matrix.entry.runtime == 'node'
@@ -130,7 +149,7 @@ jobs:
       - id: pr
         uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1 # v8.1.3
         with:
-          token: ${{ secrets.consumer-pat }}
+          token: ${{ steps.app.outputs.token }}
           branch: ${{ inputs.branch }}
           add-paths: ${{ matrix.entry.paths || inputs.paths }}
           commit-message: ${{ inputs.title }}
@@ -145,12 +164,13 @@ jobs:
       - name: Wait for the PR's workflow runs, then merge
         if: inputs.auto-merge && steps.pr.outputs.pull-request-number != '' && steps.pr.outputs.pull-request-operation != 'closed'
         env:
-          GH_TOKEN: ${{ secrets.consumer-pat }}
+          GH_TOKEN: ${{ steps.app.outputs.token }}
           REPO: ${{ inputs.owner || github.repository_owner }}/${{ matrix.entry.repo }}
           PR: ${{ steps.pr.outputs.pull-request-number }}
           BRANCH: ${{ inputs.branch }}
           METHOD: ${{ inputs.merge-method }}
           WAIT_MINUTES: ${{ inputs.merge-timeout-minutes }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}/attempts/${{ github.run_attempt }}
         run: |
           case "$METHOD" in squash|merge|rebase) ;; *) echo "::error::merge-method must be squash, merge or rebase"; exit 1 ;; esac
           # PR state and merge try `gh` (GraphQL) first and fall back to REST when that fails (such as a spent GraphQL quota).
@@ -162,32 +182,43 @@ jobs:
               || gh api "repos/$REPO/pulls/$PR" --jq '"\(.state) \(.head.sha)"'
           }
           # Newest run of each workflow and event: a rerun or a newer run replaces a superseded one. Prints a verdict line
-          # (pass, fail or pending), then the failed runs.
+          # (pass, fail or pending), then the failed runs, or for a pass every run as a Markdown list.
           ci_state() {  # $1 = head sha
             gh api "repos/$REPO/actions/runs?head_sha=$1&per_page=100" --jq "
               [.workflow_runs | group_by([.workflow_id, .event])[] | max_by(.run_number)]
               | [.[] | select(.conclusion | IN($bad))] as \$failed
               | if (\$failed | length) > 0 then \"fail\", (\$failed[] | \"  \\(.name): \\(.conclusion)\")
-                elif length > 0 and all(.[]; .conclusion | IN(\"success\", \"neutral\", \"skipped\")) then \"pass\"
+                elif all(.[]; .conclusion | IN(\"success\", \"neutral\", \"skipped\")) and any(.[]; .conclusion == \"success\") then \"pass\", (.[] | \"- [\(.name)](\(.html_url)) (\(.event)): \(.conclusion)\")
                 else \"pending\" end"
           }
           # Prints the last API error and gives up if the token is not allowed to make the call: waiting cannot fix that.
           api_error() {
             cat "$RUNNER_TEMP/api.err" >&2
             if grep -q 'Resource not accessible' "$RUNNER_TEMP/api.err"; then
-              echo "::error::$REPO#$PR: CONSUMER_PAT lacks a permission (see the call above); leaving the PR open."
+              echo "::error::$REPO#$PR: the token lacks a permission (see the call above); leaving the PR open."
               exit 1
             fi
+          }
+          comment_passed() {  # $1 = head sha, $2 = the runs as a Markdown list
+            local marker="<!-- bump-auto-merge:$1 -->" seen body
+            # A re-run must not comment twice on one commit.
+            seen=$(gh api --paginate "repos/$REPO/issues/$PR/comments" --jq ".[] | select(.body | startswith(\"$marker\")) | .id") || return
+            [ -z "$seen" ] || return 0
+            body=$(printf '%s\n' "$marker" "✅ **All workflow runs passed, merging automatically** ($METHOD)." "" "$2" "" \
+              "- Commit tested: $1" "- Merging from: [this workflow run]($RUN_URL)")
+            gh api "repos/$REPO/issues/$PR/comments" -f body="$body" --silent
           }
           merge_pr() {  # $1 = head sha
             gh pr merge "$PR" -R "$REPO" "--$METHOD" --match-head-commit "$1" --delete-branch 2>/dev/null && return
             gh api -X PUT "repos/$REPO/pulls/$PR/merge" -f merge_method="$METHOD" -f sha="$1" --silent
             gh api -X DELETE "repos/$REPO/git/refs/heads/$BRANCH" --silent || true
           }
-          tries=$(( WAIT_MINUTES > 120 ? 120 : WAIT_MINUTES ))
+          deadline=$(( SECONDS + 60 * (WAIT_MINUTES > 120 ? 120 : WAIT_MINUTES) ))
           green_sha=''
-          for _ in $(seq 1 "$tries"); do
-            sleep 60
+          pause=30
+          while [ "$SECONDS" -lt "$deadline" ]; do
+            sleep "$pause"
+            pause=30
             read -r pr_state sha < <(pr_info 2>"$RUNNER_TEMP/api.err" || true)
             [ -n "${sha:-}" ] || { api_error; continue; }
             [ "$pr_state" = open ] || { echo "PR is $pr_state; nothing to merge."; exit 0; }
@@ -201,11 +232,13 @@ jobs:
             # Green: at least one run, all finished well, the same head commit on two polls in a row.
             if [ "$verdict" = pass ]; then
               if [ "$green_sha" = "$sha" ]; then
+                comment_passed "$sha" "${ci#*$'\n'}" || echo "::warning::$REPO#$PR: could not comment before merging."
                 merge_pr "$sha"
                 echo "Merged $REPO#$PR at $sha" >> "$GITHUB_STEP_SUMMARY"
                 exit 0
               fi
-              green_sha=$sha  # confirm on the next poll
+              green_sha=$sha  # confirm shortly
+              pause=15
             else
               green_sha=''
             fi
