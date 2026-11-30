@@ -9,13 +9,13 @@ name: Bump repos
 # leaves the PR open and fails this job. Just before merging it comments on the PR with the runs that passed and the commit
 # tested (once per commit; a comment that cannot be posted is only a warning). "Green" needs at least one successful run and the same all-green result on two
 # polls in a row, 15 seconds apart, so a snapshot taken before the consumer's CI has queued is not mistaken for success. Checks that other apps post
-# without a workflow run are not seen. The merge uses the PAT, so the consumer's push workflows (deploys) run as usual.
+# without a workflow run are not seen. The merge uses the App token, so the consumer's push workflows (deploys) run as usual.
 # There is no branch protection to lean on (`gh pr merge --auto` would merge on sight).
 #
-# Needs the secret CONSUMER_PAT: a fine-grained token with Contents and Pull requests write on the listed repos, plus
-# Actions read for `auto-merge`.
+# Needs a GitHub App installed on the listed repos with Contents, Pull requests and Workflows write and Actions read: each repo's
+# job mints a one-hour token for that repo only.
 # GITHUB_TOKEN cannot reach other repos, and PRs it opened would not start their CI. The command runs repo code with no
-# credentials on disk (the PAT is only handed to create-pull-request).
+# credentials on disk (the token is only handed to create-pull-request).
 #
 # Caller:
 #   jobs:
@@ -32,7 +32,6 @@ name: Bump repos
 #         app-client-id: ${{ vars.APP_CLIENT_ID }}      # a GitHub App installed on the repos: a one-hour token per repo
 #       secrets:
 #         app-private-key: ${{ secrets.APP_PRIVATE_KEY }}
-#         consumer-pat: ${{ secrets.CONSUMER_PAT }}     # or a fine-grained PAT, used when app-client-id is empty
 #
 # Each entry: repo (name under the owner), and optionally cmd (run in the checkout) and paths (space-separated, what to commit)
 # when they differ from the `cmd` and `paths` inputs, runtime (node, python or empty) and notes (appended to the PR body). `env` is a JSON object of extra environment for every cmd.
@@ -80,9 +79,9 @@ on:
         type: number
         default: 60
       app-client-id:
-        description: Client ID of a GitHub App installed on the listed repos. With secret app-private-key, each repo gets a one-hour token limited to it (Contents, Pull requests and Workflows write, Actions read) instead of consumer-pat.
+        description: Client ID of a GitHub App installed on the listed repos. With secret app-private-key, each repo gets a one-hour token limited to it (Contents, Pull requests and Workflows write, Actions read).
         type: string
-        default: ''
+        required: true
       owner:
         description: Owner of the listed repos. Empty means this repo's owner.
         type: string
@@ -94,10 +93,7 @@ on:
     secrets:
       app-private-key:
         description: Private key of the app-client-id App.
-        required: false
-      consumer-pat:
-        description: Fine-grained token with Contents and Pull requests write on the listed repos (plus Actions read for auto-merge). Used when app-client-id is empty.
-        required: false
+        required: true
 
 permissions:
   contents: read
@@ -113,7 +109,6 @@ jobs:
     steps:
       - name: Mint a token for this repo
         id: app
-        if: inputs.app-client-id != ''
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           client-id: ${{ inputs.app-client-id }}
@@ -128,7 +123,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: ${{ inputs.owner || github.repository_owner }}/${{ matrix.entry.repo }}
-          token: ${{ steps.app.outputs.token || secrets.consumer-pat }}
+          token: ${{ steps.app.outputs.token }}
           persist-credentials: false
 
       - if: matrix.entry.runtime == 'node'
@@ -154,7 +149,7 @@ jobs:
       - id: pr
         uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1 # v8.1.3
         with:
-          token: ${{ steps.app.outputs.token || secrets.consumer-pat }}
+          token: ${{ steps.app.outputs.token }}
           branch: ${{ inputs.branch }}
           add-paths: ${{ matrix.entry.paths || inputs.paths }}
           commit-message: ${{ inputs.title }}
@@ -169,7 +164,7 @@ jobs:
       - name: Wait for the PR's workflow runs, then merge
         if: inputs.auto-merge && steps.pr.outputs.pull-request-number != '' && steps.pr.outputs.pull-request-operation != 'closed'
         env:
-          GH_TOKEN: ${{ steps.app.outputs.token || secrets.consumer-pat }}
+          GH_TOKEN: ${{ steps.app.outputs.token }}
           REPO: ${{ inputs.owner || github.repository_owner }}/${{ matrix.entry.repo }}
           PR: ${{ steps.pr.outputs.pull-request-number }}
           BRANCH: ${{ inputs.branch }}
