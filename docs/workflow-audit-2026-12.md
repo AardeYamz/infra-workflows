@@ -35,7 +35,7 @@ Severity is my judgement of impact in the context this repo is used in (public t
 | AUD-02 | Medium | Reliability | `release.yml` concurrency drops a pending release run | **Fixed** |
 | AUD-03 | Medium | Security | `release.yml` can release a non-default branch via `workflow_dispatch` | **Fixed** |
 | AUD-04 | Medium | Security | Vercel deploy token passed on the command line | **Fixed** |
-| AUD-05 | Low | Security | `preview-deploy.yml` accepts a PR-named artifact from any workflow event | **Fixed** |
+| AUD-05 | Low | Security | `preview-deploy.yml` accepts a PR-named artifact from any workflow event | **Not fixable here** |
 | AUD-06 | Low | Correctness | `prune-versions.yml` deletes folders during a dry run | **Fixed** |
 | AUD-07 | Medium | Performance | `diagram-lint.yml` starts two runners for one check | **Fixed** |
 | AUD-08 | Low | Code quality | Duplicated lint steps kept in sync by comment | Partly fixed |
@@ -142,23 +142,17 @@ site, so scope-limited though it is, it is worth not spilling.
 **Fix** The env var, plus a test that fails if `--token` comes back: `tests/test_workflows.py` now records `VERCEL_TOKEN`
 in its stand-in `npx` and asserts the arguments carry no token.
 
-## AUD-05 — `preview-deploy.yml` accepts a PR-named artifact from any workflow event (Low, fixed)
+## AUD-05 — `preview-deploy.yml` accepts a PR-named artifact from any workflow event (Low, not fixable here)
 
 **Where** `.github/workflows/preview-deploy.yml`, the artifact query.
 
-**What** The filter required a same-repo run whose `head_sha` matches the name embedded in the artifact, but not the event
-that produced the artifact. Added:
+**What** The filter requires a same-repo run whose `head_sha` matches the name embedded in the artifact, but not the event
+that produced it. A `push` or `workflow_dispatch` run uploading `pr-<n>-<sha>` would be deployed as PR #n's preview.
 
-```yaml
-| select(.workflow_run.event == "pull_request")
-```
-
-**Why it matters** Only a `pull_request` run builds PR code; a `push` or `workflow_dispatch` run uploading an artifact
-called `pr-<n>-<sha>` would otherwise be deployed as PR #n's preview. That is not attacker-reachable today — pushing such a
-branch already requires write access — but the staging logic is deliberately paranoid about artifact provenance (it also
-refuses symlinks and fork runs), and this closes the remaining gap for one `jq` line.
-
-**Fix** The event filter, and the comment above the step now says so.
+**Why it is not fixed** The artifacts API's `workflow_run` object carries only `id`, `repository_id`,
+`head_repository_id`, `head_branch` and `head_sha`: there is no `event` to select on (a `select(.workflow_run.event ==
+"pull_request")` drops every artifact and so every preview). Closing the gap needs a second call per run
+(`actions/runs/<id>`), which is not worth it: pushing such a branch already requires write access.
 
 ## AUD-06 — `prune-versions.yml` deletes folders during a dry run (Low, fixed)
 
@@ -188,8 +182,10 @@ the split bought no wall-clock time and cost a second checkout, a second depende
 contradicts `ci.yml`, which deliberately merges diagram, actionlint and zizmor into one `lint` job with the comment "each
 job costs a runner restart, and most repos have one runner".
 
-**Fix** One `lint` job with both linters as steps, gated by their inputs. The change-detection step exists once. Callers
-are unaffected: they reference their own job id, and `with:` inputs are unchanged.
+**Fix** One `lint` job with both linters as steps, gated by their inputs. The change-detection step exists once. `with:` inputs
+are unchanged, but the check names change: `<caller job> / mermaid` and `<caller job> / d2` become `<caller job> / lint`.
+A repo that requires the old names (this one's `default-branch-protection.json`, updated here; the live ruleset must be
+changed when this merges, and so must any other repo's) would block every PR until it is updated.
 
 ## AUD-08 — Duplicated lint steps kept in sync by comment (Low, partly fixed)
 

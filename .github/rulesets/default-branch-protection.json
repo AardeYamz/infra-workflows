@@ -27,8 +27,7 @@
         "do_not_enforce_on_create": false,
         "required_status_checks": [
           { "context": "linters" },
-          { "context": "diagrams / mermaid" },
-          { "context": "diagrams / d2" },
+          { "context": "diagrams / lint" },
           { "context": "zizmor / Lint workflows (zizmor)" },
           { "context": "actionlint / Lint workflow syntax (actionlint)" },
           { "context": "codeql / Analyze (CodeQL)" },
