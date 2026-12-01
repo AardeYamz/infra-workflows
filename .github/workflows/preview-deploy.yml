@@ -235,20 +235,23 @@ jobs:
 
       # For each open same-repo PR: its head's build if there is one; else, if the newest build job for that head failed, a
       # "did not build" note; else (still building, held for approval) the PR's newest earlier build, so its preview stays up
-      # until the head's build lands and triggers the next deploy. Only artifacts from same-repo runs whose commit matches the
-      # name are used: a fork's run could upload an artifact under any name.
+      # until the head's build lands and triggers the next deploy. Only artifacts from same-repo pull_request runs whose commit
+      # matches the name are used: a fork's run could upload an artifact under any name, and a push or dispatch run is not a
+      # build of a PR at all.
       - name: Pick a build for each open PR
         run: |
           gh api --paginate "repos/$GH_REPO/actions/artifacts?per_page=100" --jq '
             .artifacts[]
             | select((.expired | not) and (.name | test("^pr-[0-9]+-[0-9a-f]{40}$")))
+            | select(.workflow_run.event == "pull_request")
             | select(.workflow_run.head_repository_id == .workflow_run.repository_id)
             | (.name | capture("^pr-(?<n>[0-9]+)-(?<sha>[0-9a-f]{40})$")) as $m
             | select(.workflow_run.head_sha == $m.sha)
             | "\(.created_at) \($m.n) \($m.sha) \(.id)"' | sort -r > "$RUNNER_TEMP/artifacts.txt"
 
           : > "$RUNNER_TEMP/staged.txt"; : > "$RUNNER_TEMP/skipped.txt"
-          gh pr list --state open --json number,headRefOid,isCrossRepository \
+          # --limit: gh returns 30 results by default, which would silently drop the rest of a busy repo's previews.
+          gh pr list --state open --limit 1000 --json number,headRefOid,isCrossRepository \
             --jq '.[] | select(.isCrossRepository | not) | "\(.number) \(.headRefOid)"' |
           while read -r n head; do
             pick=$(awk -v n="$n" -v s="$head" '$2 == n && $3 == s {print $3, $4; exit}' "$RUNNER_TEMP/artifacts.txt")

@@ -101,7 +101,8 @@ jobs:
         run: |
           # The caller's workflow file, to find other runs of it (GITHUB_WORKFLOW_REF names the caller, not this file).
           wf=${GITHUB_WORKFLOW_REF#*/.github/workflows/}; wf=${wf%%@*}
-          prs=$(gh pr list --state open --json number,headRefOid,isCrossRepository \
+          # --limit: gh returns 30 results by default, which would silently leave the rest of a busy repo's PRs unbuilt.
+          prs=$(gh pr list --state open --limit 1000 --json number,headRefOid,isCrossRepository \
             --jq '[.[] | select(.isCrossRepository | not) | {n: .number, sha: .headRefOid}]')
           build='[]'
           while read -r n sha; do
