@@ -1,11 +1,11 @@
-# Centralizing CI in `workflows`
+# Centralizing CI in `infra-workflows`
 
 Scan date: 2026-11-23. Covers every non-archived `AardeYamz` repo with a `.github/workflows/` folder (15 of 40; the rest are
 coursework or forks with no CI). Run counts are the last 30 days, from the Actions API.
 
 ## Goals
 
-1. **One copy of each pattern.** A repo's workflow files are short callers of `AardeYamz/workflows/...@<sha> # vX.Y.Z`;
+1. **One copy of each pattern.** A repo's workflow files are short callers of `AardeYamz/infra-workflows/...@<sha> # vX.Y.Z`;
    the logic lives here, is tested by `selftest.yml`, and reaches every repo through `bump-consumers.yml`.
 2. **Self-running.** Merges, PR syncs, releases, consumer bumps and Dependabot updates need no clicks.
 3. **Few builds.** No run builds something another run already built, a burst of events ends in one deploy, and docs-only
