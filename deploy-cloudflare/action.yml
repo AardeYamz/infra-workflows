@@ -1,5 +1,5 @@
 name: Deploy a preview site to Cloudflare Workers
-description: Runs `wrangler deploy` with the repo's wrangler.jsonc. Called by preview-deploy.yml (provider cloudflare).
+description: Deploys with the repo's wrangler.jsonc, by `wrangler deploy` or, with keep-routes, by version. Called by preview-deploy.yml (provider cloudflare).
 
 inputs:
   api-token:
@@ -14,6 +14,9 @@ inputs:
   access-aud:
     description: The Access audience tag(s), comma-separated.
     default: ''
+  keep-routes:
+    description: "`true` uploads a version and makes it live (`wrangler versions`), leaving routes and domains alone. Works with a token limited to one Worker; `wrangler deploy` saves the routes every time, which that token may not."
+    default: 'false'
   wrangler-version:
     description: Wrangler version to deploy with. Bump it here.
     default: '4.169.1'
@@ -28,14 +31,26 @@ runs:
         CLOUDFLARE_ACCOUNT_ID: ${{ inputs.account-id }}
         ACCESS_GATED: ${{ inputs.access-gated }}
         ACCESS_AUD: ${{ inputs.access-aud }}
+        KEEP_ROUTES: ${{ inputs.keep-routes }}
         WRANGLER_VERSION: ${{ inputs.wrangler-version }}
       run: |
         test -n "$CLOUDFLARE_API_TOKEN" && test -n "$CLOUDFLARE_ACCOUNT_ID" ||
           { echo "::error::Pass the secrets deploy-token and deploy-account-id"; exit 1; }
         args=(deploy)
+        if test "$KEEP_ROUTES" = true; then args=(versions upload); fi
         if test "$ACCESS_GATED" = true; then
           # The Worker refuses every request without it, so fail here rather than deploy a dark site.
           test -n "$ACCESS_AUD" || { echo "::error::Set the repo variable ACCESS_AUD"; exit 1; }
           args+=(--var "ACCESS_AUD:$ACCESS_AUD")
         fi
-        npx --yes "wrangler@$WRANGLER_VERSION" "${args[@]}"
+        if test "$KEEP_ROUTES" != true; then
+          npx --yes "wrangler@$WRANGLER_VERSION" "${args[@]}"
+          exit
+        fi
+        # The upload changes nothing live; its version id comes from wrangler's output file (one JSON object per line).
+        out="$RUNNER_TEMP/wrangler-output.ndjson"
+        rm -f "$out"
+        WRANGLER_OUTPUT_FILE_PATH="$out" npx --yes "wrangler@$WRANGLER_VERSION" "${args[@]}"
+        id=$(jq -rs '[.[] | select(.type == "version-upload") | .version_id] | last // empty' "$out")
+        [[ "$id" =~ ^[0-9a-f-]{36}$ ]] || { echo "::error::wrangler reported no version id; nothing was made live"; exit 1; }
+        npx --yes "wrangler@$WRANGLER_VERSION" versions deploy "$id@100%" --yes
