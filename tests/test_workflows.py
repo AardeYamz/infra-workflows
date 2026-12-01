@@ -86,7 +86,7 @@ esac
 # Logs the arguments and the credentials in its environment.
 FAKE_NPX = r"""#!/usr/bin/env bash
 jq -cn '$ARGS.positional' --args -- npx "$@" ${CLOUDFLARE_API_TOKEN:+"token=$CLOUDFLARE_API_TOKEN"} \
-  ${CLOUDFLARE_ACCOUNT_ID:+"account=$CLOUDFLARE_ACCOUNT_ID"} >> "$FAKE_LOG"
+  ${CLOUDFLARE_ACCOUNT_ID:+"account=$CLOUDFLARE_ACCOUNT_ID"} ${VERCEL_TOKEN:+"vercel=$VERCEL_TOKEN"} >> "$FAKE_LOG"
 [ -z "${FAKE_UPLOAD_EXIT:-}" ] || [ "$4" != upload ] || exit "$FAKE_UPLOAD_EXIT"
 [ -z "${WRANGLER_OUTPUT_FILE_PATH:-}" ] || printf '%s' "${FAKE_WRANGLER_OUTPUT:-}" > "$WRANGLER_OUTPUT_FILE_PATH"
 """
@@ -421,17 +421,19 @@ class CloudflareDeployTest(StepTest):
 
 class VercelDeployTest(StepTest):
     def deploy(self, **env):
-        base = {"VERCEL_TOKEN_INPUT": "tok", "VERCEL_ORG_ID": "org", "VERCEL_PROJECT_ID": "proj",
+        base = {"VERCEL_TOKEN": "tok", "VERCEL_ORG_ID": "org", "VERCEL_PROJECT_ID": "proj",
                 "VERCEL_CLI_VERSION": "1.2.3", "CLOUDFLARE_API_TOKEN": "", "CLOUDFLARE_ACCOUNT_ID": ""}
         return self.run_script(action_script("deploy-vercel"), **{**base, **env})
 
     def test_deploys_site_with_the_given_cli(self):
         r = self.deploy()
         self.assertEqual(r.returncode, 0, r.stdout)
-        self.assertEqual(r.calls, [["npx", "--yes", "vercel@1.2.3", "deploy", "site", "--prod", "--yes", "--token", "tok"]])
+        # The token reaches the CLI through the environment: nothing in the arguments shows it.
+        self.assertEqual(r.calls, [["npx", "--yes", "vercel@1.2.3", "deploy", "site", "--prod", "--yes", "vercel=tok"]])
+        self.assertNotIn("--token", r.calls[0])
 
     def test_missing_settings_stop_the_deploy(self):
-        for env in ({"VERCEL_TOKEN_INPUT": ""}, {"VERCEL_ORG_ID": ""}, {"VERCEL_PROJECT_ID": ""}):
+        for env in ({"VERCEL_TOKEN": ""}, {"VERCEL_ORG_ID": ""}, {"VERCEL_PROJECT_ID": ""}):
             r = self.deploy(**env)
             self.assertEqual((r.returncode, r.calls), (1, []), env)
 

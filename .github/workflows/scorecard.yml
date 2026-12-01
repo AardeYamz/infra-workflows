@@ -10,7 +10,9 @@ on:
     branches: [main]
   workflow_dispatch:
 
-permissions: read-all
+# Nothing runs outside the job below, which declares the four permissions it needs; read-all here would only widen
+# the token every future job inherits.
+permissions: {}
 
 jobs:
   scorecard:

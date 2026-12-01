@@ -193,15 +193,18 @@ jobs:
           DIR: ${{ inputs.dir }}
           INDEX: ${{ inputs.index }}
           DROP: ${{ steps.plan.outputs.drop }}
+          DRY: ${{ inputs.dry-run }}
         run: |
           set -euo pipefail
+          # A dry run reports what would go and changes nothing, so it lists the folders and leaves the checkout alone.
           gone=()
           for v in $DROP; do
             if [ -d "$DIR/$v" ] || { [ -n "$INDEX" ] && jq -e --arg v "$v" 'has($v)' "$INDEX" >/dev/null; }; then
-              rm -rf -- "${DIR:?}/$v"; gone+=("$v")
+              gone+=("$v")
+              if [ "$DRY" != true ]; then rm -rf -- "${DIR:?}/$v"; fi
             fi
           done
-          if [ -n "$INDEX" ] && [ ${#gone[@]} -gt 0 ]; then
+          if [ -n "$INDEX" ] && [ ${#gone[@]} -gt 0 ] && [ "$DRY" != true ]; then
             jq --indent 2 --args 'delpaths([$ARGS.positional[] | [.]])' "${gone[@]}" < "$INDEX" > "$INDEX.new"
             mv "$INDEX.new" "$INDEX"
           fi
