@@ -51,6 +51,10 @@ on:
         description: File name of the caller's deploy workflow (triggered by workflow_dispatch), e.g. pr-previews-deploy.yml.
         type: string
         required: true
+      dispatch:
+        description: False leaves the deploy to the caller (preview-dispatch-broker.yml, when output `ready` is true).
+        type: boolean
+        default: true
       install:
         description: Install command run before the build, e.g. `npm ci`. Empty for none.
         type: string
@@ -71,6 +75,10 @@ on:
         description: Runner label. Empty means the caller's vars.RUNNER, else ubuntu-26.04.
         type: string
         default: ''
+    outputs:
+      ready:
+        description: "`true` when the deploy may start: the PRs were listed and no build was cancelled (a failed build still deploys the rest)."
+        value: ${{ jobs.list.result == 'success' && jobs.build.result != 'cancelled' }}
 
 permissions:
   contents: read
@@ -178,7 +186,7 @@ jobs:
   # and cannot dispatch; the next run of anyone else publishes their state.
   deploy:
     needs: [list, build]
-    if: ${{ !cancelled() && needs.list.result == 'success' && needs.build.result != 'cancelled' }}
+    if: ${{ inputs.dispatch && !cancelled() && needs.list.result == 'success' && needs.build.result != 'cancelled' }}
     runs-on: ${{ inputs.runs-on || vars.RUNNER || 'ubuntu-26.04' }}
     timeout-minutes: 5
     permissions:

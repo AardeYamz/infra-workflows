@@ -1,0 +1,58 @@
+name: App token from the broker
+description: >-
+  Exchanges the job's OIDC identity for a one-hour App token limited to this repo, at a token broker. Falls back to
+  fallback-token on any problem, so it never fails the job. The job needs `id-token: write`.
+
+inputs:
+  url:
+    description: The broker's token address (https). Empty uses fallback-token without asking.
+    default: ''
+  grant:
+    description: The grant to ask for. The broker decides what it allows.
+    required: true
+  audience:
+    description: Audience of the identity token, as the broker expects it.
+    default: infra-token-broker
+  fallback-token:
+    description: Token to use when the broker gives none, normally github.token.
+    required: true
+
+outputs:
+  token:
+    description: The broker's token, or fallback-token.
+    value: ${{ steps.ask.outputs.token || inputs.fallback-token }}
+  source:
+    description: "`broker` or `fallback`."
+    value: ${{ steps.ask.outputs.token && 'broker' || 'fallback' }}
+
+runs:
+  using: composite
+  steps:
+    - name: Ask the broker
+      id: ask
+      shell: bash
+      env:
+        URL: ${{ inputs.url }}
+        GRANT: ${{ inputs.grant }}
+        AUDIENCE: ${{ inputs.audience }}
+      run: |
+        # Tokens go to curl through stdin, never its arguments (a process list shows those), and are masked when received.
+        fallback() { echo "::warning::$1; using the fallback token"; exit 0; }
+        test -n "$URL" || { echo "No broker address; using the fallback token"; exit 0; }
+        [[ "$URL" =~ ^https://[A-Za-z0-9.-]+/[A-Za-z0-9/_-]*$ ]] || fallback "The broker address is not a plain https address"
+        test -n "${ACTIONS_ID_TOKEN_REQUEST_URL:-}" && test -n "${ACTIONS_ID_TOKEN_REQUEST_TOKEN:-}" ||
+          fallback "This job has no OIDC identity (id-token: write)"
+        identity=$(printf 'header = "Authorization: Bearer %s"\n' "$ACTIONS_ID_TOKEN_REQUEST_TOKEN" |
+          curl -fsS --proto =https --max-time 20 --retry 2 -K - "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=$AUDIENCE" |
+          jq -r '.value // empty') || fallback "GitHub gave no identity token"
+        [[ "$identity" =~ ^[A-Za-z0-9._-]+$ ]] || fallback "GitHub gave no identity token"
+        echo "::add-mask::$identity"
+        body=$(jq -cn --arg grant "$GRANT" '{grant: $grant}')
+        answer=$(printf 'header = "Authorization: Bearer %s"\n' "$identity" |
+          curl -fsS --proto =https --max-time 20 --retry 2 -K - -H 'Content-Type: application/json' --data "$body" "$URL") ||
+          fallback "The broker refused or did not answer"
+        token=$(jq -r '.token // empty' <<< "$answer" 2>/dev/null) || fallback "The broker's answer is not valid"
+        [[ "$token" =~ ^[A-Za-z0-9._-]+$ ]] || fallback "The broker's answer is not valid"
+        echo "::add-mask::$token"
+        echo "token=$token" >> "$GITHUB_OUTPUT"
+        echo "Got a token from the broker"
