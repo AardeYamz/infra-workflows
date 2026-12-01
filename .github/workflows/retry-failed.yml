@@ -11,6 +11,11 @@ name: Retry failed runs
 # The wait before a re-run doubles with each attempt (30 s, 60 s, 120 s, ... up to max-delay-seconds), so a longer outage gets
 # more time to clear.
 #
+# GitHub starts no `workflow_run` for a run that GITHUB_TOKEN started, so such a run is never seen here, and a re-run made
+# with GITHUB_TOKEN would not be seen again after it fails. With app-client-id and app-private-key (a GitHub App installed
+# on the caller, with Actions write) the re-run uses a one-hour App token, so max-attempts can be reached. Whatever starts
+# the watched runs needs an App token too (preview-build.yml takes the same two). Without them the re-run uses GITHUB_TOKEN.
+#
 # Runs on the default branch's copy of the caller, with no PR code checked out: it only calls `gh run rerun`.
 # Runs from forks are skipped (their token cannot re-run anything).
 #
@@ -27,6 +32,9 @@ name: Retry failed runs
 #       uses: AardeYamz/infra-workflows/.github/workflows/retry-failed.yml@<sha> # <tag>
 #       with:
 #         max-attempts: 3
+#         app-client-id: ${{ vars.ACTIONS_APP_CLIENT_ID }}           # optional, with the secret below
+#       secrets:
+#         app-private-key: ${{ secrets.ACTIONS_APP_PRIVATE_KEY }}
 on:
   workflow_call:
     inputs:
@@ -50,6 +58,14 @@ on:
         description: Runner label. Empty means the caller's vars.RUNNER, else ubuntu-26.04.
         type: string
         default: ''
+      app-client-id:
+        description: Client ID of a GitHub App installed on this repo with Actions write. With secret app-private-key, the re-run uses its token.
+        type: string
+        default: ''
+    secrets:
+      app-private-key:
+        description: Private key of the app-client-id App.
+        required: false
 
 permissions: {}
 
@@ -64,6 +80,8 @@ jobs:
     timeout-minutes: 40   # covers the longest allowed wait (30 minutes) plus the re-run call
     permissions:
       actions: write
+    env:
+      USE_APP: ${{ inputs.app-client-id != '' && secrets.app-private-key != '' }}
     steps:
       # Wait first: a host that just rebooted or restarted Docker gets time to bring its runners back, and GitHub time to
       # finish storing the failed jobs' logs, which the check reads.
@@ -114,10 +132,20 @@ jobs:
             echo "rerun=true" >> "$GITHUB_OUTPUT"
           fi
 
+      # Minted after the wait and the check, so it is fresh and only made when there is something to re-run.
+      - name: Mint a GitHub App token
+        id: app
+        if: steps.check.outputs.rerun == 'true' && env.USE_APP == 'true'
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ inputs.app-client-id }}
+          private-key: ${{ secrets.app-private-key }}
+          permission-actions: write
+
       - name: Re-run the failed jobs
         if: steps.check.outputs.rerun == 'true'
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ steps.app.outputs.token || github.token }}
           GH_REPO: ${{ github.repository }}
           RUN_ID: ${{ github.event.workflow_run.id }}
         run: gh run rerun "$RUN_ID" --failed

@@ -30,6 +30,14 @@ name: Preview build
 #         build: npm run build -- --base-href "/pr-{n}/"
 #         output: dist/site
 #         deploy-workflow: pr-previews-deploy.yml
+#         app-client-id: ${{ vars.ACTIONS_APP_CLIENT_ID }}           # optional, with the secret below
+#       secrets:
+#         app-private-key: ${{ secrets.ACTIONS_APP_PRIVATE_KEY }}
+#
+# GitHub starts no `workflow_run` for a run that GITHUB_TOKEN started, so retry-failed.yml never sees a deploy dispatched
+# with it. With app-client-id and app-private-key (a GitHub App installed on the caller) the dispatch uses a one-hour App
+# token limited to this repo and Actions write. The key is only used in the deploy job, which runs no PR code, but a
+# `pull_request` workflow edited on a same-repo branch can read the repo's secrets: use an App that has only Actions write.
 #
 # The caller's concurrency group must be per PR, as above, so a new push cancels only that PR's older run. A closed PR
 # builds nothing and only triggers the deploy, which drops it from the site. Dependabot PRs are not built by their own run
@@ -71,6 +79,14 @@ on:
         description: Runner label. Empty means the caller's vars.RUNNER, else ubuntu-26.04.
         type: string
         default: ''
+      app-client-id:
+        description: Client ID of a GitHub App installed on this repo with Actions write. With secret app-private-key, the deploy is dispatched with its token.
+        type: string
+        default: ''
+    secrets:
+      app-private-key:
+        description: Private key of the app-client-id App.
+        required: false
 
 permissions:
   contents: read
@@ -183,10 +199,22 @@ jobs:
     permissions:
       contents: read   # checks that the deploy workflow is on the default branch
       actions: write   # dispatches it
+    env:
+      USE_APP: ${{ inputs.app-client-id != '' && secrets.app-private-key != '' }}
     steps:
+      - name: Mint a GitHub App token
+        id: app
+        if: env.USE_APP == 'true'
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ inputs.app-client-id }}
+          private-key: ${{ secrets.app-private-key }}
+          permission-actions: write
+
       - name: Dispatch the deploy on the default branch
         env:
           GH_TOKEN: ${{ github.token }}
+          DISPATCH_TOKEN: ${{ steps.app.outputs.token || github.token }}   # the App token cannot read contents
           GH_REPO: ${{ github.repository }}
           DEPLOY: ${{ inputs.deploy-workflow }}
           BRANCH: ${{ github.event.repository.default_branch }}
@@ -195,4 +223,4 @@ jobs:
           if ! gh api "repos/$GH_REPO/contents/.github/workflows/$DEPLOY?ref=$BRANCH" --silent 2>/dev/null; then
             echo "::notice::$DEPLOY is not on $BRANCH yet; nothing to dispatch."; exit 0
           fi
-          gh workflow run "$DEPLOY" --ref "$BRANCH"
+          GH_TOKEN="$DISPATCH_TOKEN" gh workflow run "$DEPLOY" --ref "$BRANCH"

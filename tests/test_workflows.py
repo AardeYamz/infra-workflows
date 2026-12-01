@@ -30,7 +30,8 @@ case "$1 $2" in
   "api -X") exit "${FAKE_PATCH_EXIT:-0}" ;;
   "api repos/"*"/comments") exit "${FAKE_COMMENT_EXIT:-0}" ;;
   "api repos/"*"/actions/runs?"*) jq -r "$4" <<< "$FAKE_RUNS" ;;
-  "workflow run") [ "$3" != "$FAKE_BAD_WORKFLOW" ] ;;
+  "workflow run") echo "gh workflow run with token=$GH_TOKEN"; [ "$3" != "$FAKE_BAD_WORKFLOW" ] ;;
+  "api repos/"*"/contents/"*) [ "$GH_TOKEN" = job-token ] ;;
   *) echo "unexpected: gh $*" >&2; exit 99 ;;
 esac
 """
@@ -359,6 +360,18 @@ class TerraformRunLinkTest(StepTest):
         r = self.link(tf='terraform {}\n')
         self.assertEqual(r.summary, "")
         self.assertEqual(r.curls, "")
+
+
+class PreviewDispatchTest(StepTest):
+    workflow = "preview-build.yml"
+
+    def test_dispatches_with_the_dispatch_token_and_reads_with_the_job_token(self):
+        for token in ("app-token", "job-token"):
+            r = self.run_step("Dispatch the deploy on the default branch", GH_TOKEN="job-token", DISPATCH_TOKEN=token,
+                              GH_REPO="o/r", DEPLOY="deploy.yml", BRANCH="main")
+            self.assertEqual(r.returncode, 0, r.stdout)
+            self.assertEqual(r.calls[-1], ["workflow", "run", "deploy.yml", "--ref", "main"])
+            self.assertIn(f"gh workflow run with token={token}\n", r.stdout)
 
 
 class PreviewDeploySettingsTest(StepTest):
