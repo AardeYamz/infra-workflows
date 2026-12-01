@@ -45,7 +45,8 @@ name: Preview deploy
 #
 # This file holds what every host shares. The deploy itself is the `provider` input's composite action in this repo:
 #   cloudflare  ../../deploy-cloudflare/action.yml  `wrangler deploy` with the caller's wrangler.jsonc.
-#               Secrets deploy-token and deploy-account-id; optional access-gated.
+#               Secrets deploy-token and deploy-account-id; optional access-gated and keep-routes (for a token limited to
+#               one Worker: routes in wrangler.jsonc are then not applied; run `wrangler triggers deploy` after changing them).
 #   vercel      ../../deploy-vercel/action.yml  `site/` to production of a previews project.
 #               Secret deploy-token; inputs vercel-org-id and vercel-project-id.
 # For any other host, leave `provider` empty and set `deploy-command`.
@@ -70,6 +71,10 @@ on:
         default: ''
       access-gated:
         description: cloudflare only. Pass the caller's repo variable ACCESS_AUD to the Worker, and fail if it is unset.
+        type: boolean
+        default: false
+      keep-routes:
+        description: cloudflare only. Upload and activate a version without touching routes or domains, for a token limited to one Worker. Route changes in wrangler.jsonc are then not applied.
         type: boolean
         default: false
       vercel-org-id:
@@ -336,6 +341,7 @@ jobs:
           account-id: ${{ secrets.deploy-account-id }}
           access-gated: ${{ inputs.access-gated }}
           access-aud: ${{ vars.ACCESS_AUD }}   # the caller's repo variable
+          keep-routes: ${{ inputs.keep-routes }}
 
       - name: Deploy to Vercel
         if: inputs.provider == 'vercel'

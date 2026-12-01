@@ -87,6 +87,8 @@ esac
 FAKE_NPX = r"""#!/usr/bin/env bash
 jq -cn '$ARGS.positional' --args -- npx "$@" ${CLOUDFLARE_API_TOKEN:+"token=$CLOUDFLARE_API_TOKEN"} \
   ${CLOUDFLARE_ACCOUNT_ID:+"account=$CLOUDFLARE_ACCOUNT_ID"} ${VERCEL_TOKEN:+"vercel=$VERCEL_TOKEN"} >> "$FAKE_LOG"
+[ -z "${FAKE_UPLOAD_EXIT:-}" ] || [ "$4" != upload ] || exit "$FAKE_UPLOAD_EXIT"
+[ -z "${WRANGLER_OUTPUT_FILE_PATH:-}" ] || printf '%s' "${FAKE_WRANGLER_OUTPUT:-}" > "$WRANGLER_OUTPUT_FILE_PATH"
 """
 
 
@@ -381,7 +383,7 @@ class PreviewDeploySettingsTest(StepTest):
 class CloudflareDeployTest(StepTest):
     def deploy(self, **env):
         base = {"CLOUDFLARE_API_TOKEN": "tok", "CLOUDFLARE_ACCOUNT_ID": "acc", "WRANGLER_VERSION": "1.2.3",
-                "ACCESS_GATED": "false", "ACCESS_AUD": ""}
+                "ACCESS_GATED": "false", "ACCESS_AUD": "", "KEEP_ROUTES": "false"}
         return self.run_script(action_script("deploy-cloudflare"), **{**base, **env})
 
     def test_public_site_deploys_with_the_given_wrangler(self):
@@ -393,6 +395,23 @@ class CloudflareDeployTest(StepTest):
         r = self.deploy(ACCESS_GATED="true", ACCESS_AUD="a,b")
         self.assertEqual(r.returncode, 0, r.stdout)
         self.assertEqual(r.calls[0][:6], ["npx", "--yes", "wrangler@1.2.3", "deploy", "--var", "ACCESS_AUD:a,b"])
+
+    def test_keep_routes_uploads_a_version_then_makes_it_live(self):
+        vid = "d393d329-80dc-4f08-a9a2-fe290553b615"
+        out = '{"type":"wrangler-session","version":1}\n{"type":"version-upload","version_id":"%s"}\n' % vid
+        r = self.deploy(KEEP_ROUTES="true", ACCESS_GATED="true", ACCESS_AUD="a,b", FAKE_WRANGLER_OUTPUT=out)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual([c[2:6] for c in r.calls], [["wrangler@1.2.3", "versions", "upload", "--var"],
+                                                     ["wrangler@1.2.3", "versions", "deploy", vid + "@100%"]])
+        self.assertIn("ACCESS_AUD:a,b", r.calls[0])
+        self.assertIn("--yes", r.calls[1][6:])
+
+    def test_keep_routes_makes_nothing_live_without_a_version(self):
+        for env in ({"FAKE_WRANGLER_OUTPUT": ""}, {"FAKE_WRANGLER_OUTPUT": '{"type":"version-upload","version_id":null}'},
+                    {"FAKE_WRANGLER_OUTPUT": '{"type":"version-upload","version_id":"x --name other"}'}, {"FAKE_UPLOAD_EXIT": "1"}):
+            r = self.deploy(KEEP_ROUTES="true", **env)
+            self.assertNotEqual(r.returncode, 0, env)
+            self.assertEqual(len(r.calls), 1, env)
 
     def test_missing_settings_stop_the_deploy(self):
         for env in ({"ACCESS_GATED": "true"}, {"CLOUDFLARE_API_TOKEN": ""}, {"CLOUDFLARE_ACCOUNT_ID": ""}):
