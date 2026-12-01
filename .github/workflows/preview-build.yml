@@ -77,8 +77,8 @@ on:
         default: ''
     outputs:
       ready:
-        description: "`true` when the deploy may start: the PRs were listed and no build was cancelled (a failed build still deploys the rest)."
-        value: ${{ jobs.list.result == 'success' && jobs.build.result != 'cancelled' }}
+        description: "`true` when the deploy may start: the PRs were listed (a failed build still deploys the rest). The caller adds `!cancelled()`."
+        value: ${{ jobs.list.outputs.build != '' }}
 
 permissions:
   contents: read
