@@ -1,0 +1,41 @@
+name: Deploy a preview site to Cloudflare Workers
+description: Runs `wrangler deploy` with the repo's wrangler.jsonc. Called by preview-deploy.yml (provider cloudflare).
+
+inputs:
+  api-token:
+    description: Cloudflare API token.
+    required: true
+  account-id:
+    description: Cloudflare account ID.
+    required: true
+  access-gated:
+    description: "`true` passes access-aud to the Worker as ACCESS_AUD, and fails if it is empty."
+    default: 'false'
+  access-aud:
+    description: The Access audience tag(s), comma-separated.
+    default: ''
+  wrangler-version:
+    description: Wrangler version to deploy with. Bump it here.
+    default: '4.169.1'
+
+runs:
+  using: composite
+  steps:
+    - name: Deploy to Cloudflare
+      shell: bash
+      env:
+        CLOUDFLARE_API_TOKEN: ${{ inputs.api-token }}
+        CLOUDFLARE_ACCOUNT_ID: ${{ inputs.account-id }}
+        ACCESS_GATED: ${{ inputs.access-gated }}
+        ACCESS_AUD: ${{ inputs.access-aud }}
+        WRANGLER_VERSION: ${{ inputs.wrangler-version }}
+      run: |
+        test -n "$CLOUDFLARE_API_TOKEN" && test -n "$CLOUDFLARE_ACCOUNT_ID" ||
+          { echo "::error::Pass the secrets deploy-token and deploy-account-id"; exit 1; }
+        args=(deploy)
+        if test "$ACCESS_GATED" = true; then
+          # The Worker refuses every request without it, so fail here rather than deploy a dark site.
+          test -n "$ACCESS_AUD" || { echo "::error::Set the repo variable ACCESS_AUD"; exit 1; }
+          args+=(--var "ACCESS_AUD:$ACCESS_AUD")
+        fi
+        npx --yes "wrangler@$WRANGLER_VERSION" "${args[@]}"

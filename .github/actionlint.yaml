@@ -9,3 +9,6 @@ paths:
       # shellcheck info-level style notes (single-quoted literals, unquoted word lists) are deliberate in this repo's scripts;
       # warnings and errors still fail.
       - 'SC[0-9]+:info:'
+      # actionlint 1.7.12 does not know `$/` (this repo at the running commit), which preview-deploy.yml needs: `./` would
+      # mean the caller's checkout.
+      - 'specifying action "\$/deploy-(cloudflare|vercel)" in invalid format'

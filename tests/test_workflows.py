@@ -83,8 +83,23 @@ esac
 """
 
 
+# Logs the arguments and the credentials in its environment.
+FAKE_NPX = r"""#!/usr/bin/env bash
+jq -cn '$ARGS.positional' --args -- npx "$@" ${CLOUDFLARE_API_TOKEN:+"token=$CLOUDFLARE_API_TOKEN"} \
+  ${CLOUDFLARE_ACCOUNT_ID:+"account=$CLOUDFLARE_ACCOUNT_ID"} >> "$FAKE_LOG"
+"""
+
+
+def action_script(action):
+    """The script of a composite action's one `run:` step."""
+    with open(os.path.join(WORKFLOWS, "..", "..", action, "action.yml"), encoding="utf-8") as f:
+        found = re.findall(r"^      run: \|\n((?:        .*\n)+)", f.read(), re.M)
+    assert len(found) == 1, f"{action}: expected one run block, found {len(found)}"
+    return textwrap.dedent(found[0])
+
+
 class StepTest(unittest.TestCase):
-    """Base class: runs one step's script the way the runner does, with `gh` and `sleep` replaced."""
+    """Base class: runs one step's script the way the runner does, with `gh`, `curl`, `npx` and `sleep` replaced."""
 
     workflow = None
 
@@ -97,9 +112,11 @@ class StepTest(unittest.TestCase):
             raise unittest.SkipTest(f"not installed: {missing}")
 
     def run_step(self, name, **env):
-        script = textwrap.dedent(step(self.workflow, name).split("        run: |\n", 1)[1])
+        return self.run_script(textwrap.dedent(step(self.workflow, name).split("        run: |\n", 1)[1]), **env)
+
+    def run_script(self, script, **env):
         with tempfile.TemporaryDirectory() as tmp:
-            for tool, body in (("gh", FAKE_GH), ("curl", FAKE_CURL), ("sleep", "#!/usr/bin/env bash\n")):
+            for tool, body in (("gh", FAKE_GH), ("npx", FAKE_NPX), ("curl", FAKE_CURL), ("sleep", "#!/usr/bin/env bash\n")):
                 with open(os.path.join(tmp, tool), "w", encoding="utf-8") as f:
                     f.write(body)
                 os.chmod(os.path.join(tmp, tool), 0o755)
@@ -342,6 +359,62 @@ class TerraformRunLinkTest(StepTest):
         r = self.link(tf='terraform {}\n')
         self.assertEqual(r.summary, "")
         self.assertEqual(r.curls, "")
+
+
+class PreviewDeploySettingsTest(StepTest):
+    workflow = "preview-deploy.yml"
+
+    def test_needs_exactly_one_known_way_to_deploy(self):
+        for provider, command, ok in (("cloudflare", "", 0), ("vercel", "", 0), ("", "deploy", 0),
+                                      ("", "", 1), ("cloudflare", "deploy", 1), ("netlify", "", 1)):
+            r = self.run_step("Check the deploy settings", PROVIDER=provider, DEPLOY=command)
+            self.assertEqual(r.returncode, ok, (provider, command, r.stdout))
+
+    def test_each_provider_has_its_action(self):
+        for provider in ("cloudflare", "vercel"):
+            text = step(self.workflow, f"Deploy to {provider.title()}")
+            self.assertIn(f"        if: inputs.provider == '{provider}'\n", text)
+            self.assertIn(f"        uses: $/deploy-{provider}\n", text)
+            self.assertTrue(action_script(f"deploy-{provider}"))
+
+
+class CloudflareDeployTest(StepTest):
+    def deploy(self, **env):
+        base = {"CLOUDFLARE_API_TOKEN": "tok", "CLOUDFLARE_ACCOUNT_ID": "acc", "WRANGLER_VERSION": "1.2.3",
+                "ACCESS_GATED": "false", "ACCESS_AUD": ""}
+        return self.run_script(action_script("deploy-cloudflare"), **{**base, **env})
+
+    def test_public_site_deploys_with_the_given_wrangler(self):
+        r = self.deploy(ACCESS_AUD="ignored")
+        self.assertEqual(r.returncode, 0, r.stdout)
+        self.assertEqual(r.calls, [["npx", "--yes", "wrangler@1.2.3", "deploy", "token=tok", "account=acc"]])
+
+    def test_gated_site_passes_the_audiences(self):
+        r = self.deploy(ACCESS_GATED="true", ACCESS_AUD="a,b")
+        self.assertEqual(r.returncode, 0, r.stdout)
+        self.assertEqual(r.calls[0][:6], ["npx", "--yes", "wrangler@1.2.3", "deploy", "--var", "ACCESS_AUD:a,b"])
+
+    def test_missing_settings_stop_the_deploy(self):
+        for env in ({"ACCESS_GATED": "true"}, {"CLOUDFLARE_API_TOKEN": ""}, {"CLOUDFLARE_ACCOUNT_ID": ""}):
+            r = self.deploy(**env)
+            self.assertEqual((r.returncode, r.calls), (1, []), env)
+
+
+class VercelDeployTest(StepTest):
+    def deploy(self, **env):
+        base = {"VERCEL_TOKEN_INPUT": "tok", "VERCEL_ORG_ID": "org", "VERCEL_PROJECT_ID": "proj",
+                "VERCEL_CLI_VERSION": "1.2.3", "CLOUDFLARE_API_TOKEN": "", "CLOUDFLARE_ACCOUNT_ID": ""}
+        return self.run_script(action_script("deploy-vercel"), **{**base, **env})
+
+    def test_deploys_site_with_the_given_cli(self):
+        r = self.deploy()
+        self.assertEqual(r.returncode, 0, r.stdout)
+        self.assertEqual(r.calls, [["npx", "--yes", "vercel@1.2.3", "deploy", "site", "--prod", "--yes", "--token", "tok"]])
+
+    def test_missing_settings_stop_the_deploy(self):
+        for env in ({"VERCEL_TOKEN_INPUT": ""}, {"VERCEL_ORG_ID": ""}, {"VERCEL_PROJECT_ID": ""}):
+            r = self.deploy(**env)
+            self.assertEqual((r.returncode, r.calls), (1, []), env)
 
 
 if __name__ == "__main__":
