@@ -45,6 +45,8 @@ flowchart LR
   zizmor.yml        zizmor settings for this repo
 mermaid-lint/       composite action: action.yml + lint.mjs, fixtures in test/
 d2-lint/            same, for D2
+deploy-cloudflare/  composite action: preview-deploy.yml's Cloudflare deploy
+deploy-vercel/      same, for Vercel
 scripts/            apply-repo-settings.sh, plus the local DevOps scripts (git/, github/, github-desktop/, shared common/)
 SECURITY.md
 ```
@@ -72,7 +74,7 @@ Every one also takes `runs-on` (default: the caller's `vars.RUNNER`, else `ubunt
 | [`dependabot-auto-merge.yml`](.github/workflows/dependabot-auto-merge.yml) | `merge-method` (`squash`), `required-workflow`, `timeout-minutes` (`30`) | `contents: write`, `pull-requests: write` | Merges Dependabot's patch/minor and dev-only major PRs; comments on the PR that the jobs passed, merges, then updates the comment with what was updated, the commit tested and the run. Call it from CI on `pull_request` with `needs:` on the CI job. The older `required-workflow` polling mode holds a runner while it waits ([#10](https://github.com/AardeYamz/infra-workflows/issues/10)) |
 | [`dispatch-after-merge.yml`](.github/workflows/dispatch-after-merge.yml) | `workflows` (required) | `contents: read`, `actions: write` | Runs workflows on the default branch with `workflow_dispatch`, for a deploy after an auto-merge (which starts no `push` runs). The caller job `needs:` the auto-merge job and checks its `merged` output |
 | [`preview-build.yml`](.github/workflows/preview-build.yml) | `build`, `output`, `deploy-workflow`, `install`, `node-version`, `python-version` | Builds each open same-repo PR once per commit into an artifact `pr-<n>-<sha>` (no secrets), then dispatches the caller's deploy. A push builds one PR, not every open PR |
-| [`preview-deploy.yml`](.github/workflows/preview-deploy.yml) | `build-workflow`, `deploy-command`, `preview-url`, `pr-path`, `main-build`, `main-output`, `main-dest`, `stage-command` | Stages the newest build of every open PR (plus the default branch, optionally, built in a separate job without secrets), runs the caller's deploy command with `deploy-token` / `deploy-account-id` secrets, and comments each PR's preview link. Single-lane: a burst of builds ends in one or two deploys |
+| [`preview-deploy.yml`](.github/workflows/preview-deploy.yml) | `build-workflow`, `provider` (`cloudflare`, `vercel`) or `deploy-command`, `access-gated`, `vercel-org-id`, `vercel-project-id`, `preview-url`, `pr-path`, `main-build`, `main-output`, `main-dest`, `stage-command` | Stages the newest build of every open PR (plus the default branch, optionally, built in a separate job without secrets), deploys with `deploy-token` / `deploy-account-id` secrets through [`deploy-cloudflare`](deploy-cloudflare/action.yml), [`deploy-vercel`](deploy-vercel/action.yml) or the caller's command, and comments each PR's preview link. Single-lane: a burst of builds ends in one or two deploys |
 
 ```yaml
 jobs:
