@@ -1,6 +1,7 @@
 name: Sync clock
 
-# Starts the sync of main into open PRs (infra-sites' bulk-repos.yml, sync-prs on all repos) every hour. GitHub's `schedule`
+# Starts the sync of main into open PRs (infra-sites' bulk-repos.yml, sync-prs on all repos) and the retry of runs lost with
+# their runner (infra-sites' retry-lost-runs.yml) every hour. GitHub's `schedule`
 # is too unreliable for that: in infra-sites it fires a few times a day. So each run starts the sync at once, then waits in
 # the `hourly` environment, whose wait timer holds the second job without using a runner, and starts the next run.
 #
@@ -42,6 +43,12 @@ jobs:
           GH_TOKEN: ${{ steps.app.outputs.token }}
           OWNER: ${{ github.repository_owner }}
         run: gh workflow run bulk-repos.yml -R "$OWNER/infra-sites" --ref main -f task=sync-prs -f apply=true -f repos=all
+      - name: Start the retry of lost runs
+        if: ${{ !cancelled() && steps.app.outcome == 'success' }}   # also when the sync could not start
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          OWNER: ${{ github.repository_owner }}
+        run: gh workflow run retry-lost-runs.yml -R "$OWNER/infra-sites" --ref main -f apply=true
 
   next:
     needs: sync
