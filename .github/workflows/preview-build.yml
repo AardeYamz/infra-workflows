@@ -30,14 +30,15 @@ name: Preview build
 #         build: npm run build -- --base-href "/pr-{n}/"
 #         output: dist/site
 #         deploy-workflow: pr-previews-deploy.yml
-#         app-client-id: ${{ vars.ACTIONS_APP_CLIENT_ID }}           # optional, with the secret below
+#         app-client-id: ${{ vars.APP_CLIENT_ID }}           # optional, with the secret below
 #       secrets:
-#         app-private-key: ${{ secrets.ACTIONS_APP_PRIVATE_KEY }}
+#         app-private-key: ${{ secrets.APP_PRIVATE_KEY }}
 #
 # GitHub starts no `workflow_run` for a run that GITHUB_TOKEN started, so retry-failed.yml never sees a deploy dispatched
 # with it. With app-client-id and app-private-key (a GitHub App installed on the caller) the dispatch uses a one-hour App
-# token limited to this repo and Actions write. The key is only used in the deploy job, which runs no PR code, but a
-# `pull_request` workflow edited on a same-repo branch can read the repo's secrets: use an App that has only Actions write.
+# token limited to this repo and Actions write. The key is only used in the deploy job, which runs no PR code. The token is
+# narrow but the key is not: a `pull_request` workflow edited on a same-repo branch can read the repo's secrets, and so
+# mint any token the App allows. Pass it only in repos where everyone who can push a branch is trusted with that.
 #
 # The caller's concurrency group must be per PR, as above, so a new push cancels only that PR's older run. A closed PR
 # builds nothing and only triggers the deploy, which drops it from the site. Dependabot PRs are not built by their own run

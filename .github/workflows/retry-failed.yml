@@ -32,9 +32,9 @@ name: Retry failed runs
 #       uses: AardeYamz/infra-workflows/.github/workflows/retry-failed.yml@<sha> # <tag>
 #       with:
 #         max-attempts: 3
-#         app-client-id: ${{ vars.ACTIONS_APP_CLIENT_ID }}           # optional, with the secret below
+#         app-client-id: ${{ vars.APP_CLIENT_ID }}           # optional, with the secret below
 #       secrets:
-#         app-private-key: ${{ secrets.ACTIONS_APP_PRIVATE_KEY }}
+#         app-private-key: ${{ secrets.APP_PRIVATE_KEY }}
 on:
   workflow_call:
     inputs:
