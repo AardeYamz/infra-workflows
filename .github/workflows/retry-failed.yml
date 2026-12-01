@@ -46,10 +46,18 @@ on:
         description: Re-run only when a failed job was lost with its runner (shutdown signal, lost communication). False re-runs every failure.
         type: boolean
         default: true
+      rerun:
+        description: False only reports (output `rerun`), for a caller that re-runs with retry-broker.yml.
+        type: boolean
+        default: true
       runs-on:
         description: Runner label. Empty means the caller's vars.RUNNER, else ubuntu-26.04.
         type: string
         default: ''
+    outputs:
+      rerun:
+        description: "`true` when the failed jobs should be re-run."
+        value: ${{ jobs.retry.outputs.rerun }}
 
 permissions: {}
 
@@ -64,6 +72,8 @@ jobs:
     timeout-minutes: 40   # covers the longest allowed wait (30 minutes) plus the re-run call
     permissions:
       actions: write
+    outputs:
+      rerun: ${{ steps.check.outputs.rerun }}
     steps:
       # Wait first: a host that just rebooted or restarted Docker gets time to bring its runners back, and GitHub time to
       # finish storing the failed jobs' logs, which the check reads.
@@ -115,7 +125,7 @@ jobs:
           fi
 
       - name: Re-run the failed jobs
-        if: steps.check.outputs.rerun == 'true'
+        if: inputs.rerun && steps.check.outputs.rerun == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}

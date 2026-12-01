@@ -1,0 +1,69 @@
+name: Preview dispatch (broker)
+
+# Starts the caller's preview deploy with an App token from the token broker, so that the deploy's end starts the caller's
+# retry workflow (GitHub starts no `workflow_run` for runs a GITHUB_TOKEN started). Without a token from the broker it uses
+# GITHUB_TOKEN, as preview-build.yml does. A separate file so that only this job, which runs no PR code, gets `id-token: write`,
+# and because a called job that asks for it fails at startup in every caller that does not grant it. The broker's policy lists
+# this file's path.
+#
+# Caller, next to its previews job (which then has `dispatch: false`):
+#   dispatch:
+#     needs: previews
+#     if: ${{ !cancelled() && needs.previews.outputs.ready == 'true' }}
+#     permissions:
+#       contents: read    # checks that the deploy workflow is on the default branch
+#       actions: write    # dispatches it, when the broker gives no token
+#       id-token: write   # proves to the broker which repo and workflow this is
+#     uses: AardeYamz/infra-workflows/.github/workflows/preview-dispatch-broker.yml@<sha> # <tag>
+#     with:
+#       deploy-workflow: pr-previews-deploy.yml
+#       broker-url: ${{ vars.BROKER_URL }}
+on:
+  workflow_call:
+    inputs:
+      deploy-workflow:
+        description: File name of the caller's deploy workflow (triggered by workflow_dispatch), e.g. pr-previews-deploy.yml.
+        type: string
+        required: true
+      broker-url:
+        description: The broker's token address. Empty uses GITHUB_TOKEN.
+        type: string
+        default: ''
+      runs-on:
+        description: Runner label. Empty means the caller's vars.RUNNER, else ubuntu-26.04.
+        type: string
+        default: ''
+
+permissions: {}
+
+jobs:
+  dispatch:
+    runs-on: ${{ inputs.runs-on || vars.RUNNER || 'ubuntu-26.04' }}
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: write
+      id-token: write
+    steps:
+      # `$/` is this repo at the commit of this file, not the caller's checkout.
+      - id: broker
+        uses: $/broker-token
+        with:
+          url: ${{ inputs.broker-url }}
+          grant: preview-dispatch
+          fallback-token: ${{ github.token }}
+
+      - name: Dispatch the deploy on the default branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DISPATCH_TOKEN: ${{ steps.broker.outputs.token }}
+          GH_REPO: ${{ github.repository }}
+          DEPLOY: ${{ inputs.deploy-workflow }}
+          BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          # Until the deploy workflow is on the default branch (its first PR), a dispatch has nothing to run. The broker's token
+          # cannot read contents, so GITHUB_TOKEN checks.
+          if ! gh api "repos/$GH_REPO/contents/.github/workflows/$DEPLOY?ref=$BRANCH" --silent 2>/dev/null; then
+            echo "::notice::$DEPLOY is not on $BRANCH yet; nothing to dispatch."; exit 0
+          fi
+          GH_TOKEN="$DISPATCH_TOKEN" gh api -X POST "repos/$GH_REPO/actions/workflows/$DEPLOY/dispatches" -f ref="$BRANCH" --silent
