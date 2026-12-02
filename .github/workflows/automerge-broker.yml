@@ -1,0 +1,165 @@
+name: Dependabot auto-merge (broker)
+
+# Merges a safe Dependabot PR as the AardeYamz automation App once the caller's CI passed on it, so the merge's push to main
+# starts CI and deploys by itself (a merge made with GITHUB_TOKEN starts no `push` workflows). It runs from the caller's
+# `workflow_run` trigger, so main's copy of everything decides; the PR's own run never gets a write token.
+#
+# Safe, as in dependabot-auto-merge.yml: any patch or minor bump, and a major bump of a dev-only dependency. Checked from the
+# PR itself: open, from Dependabot, into the default branch, from this repo, its head is the commit CI passed on, and every
+# commit on it is Dependabot's and verified (so nobody else's push can ride along). The update types come from Dependabot's
+# commit message, as dependabot/fetch-metadata reads them.
+#
+# Token: grant `merge` from the token broker (AardeYamz/infra-token-broker: Contents and Pull requests write on this repo, from
+# this file on main only). Without one it merges with GITHUB_TOKEN and dispatches `fallback-dispatch` on main instead, as
+# dependabot-auto-merge.yml plus dispatch-after-merge.yml did.
+#
+# Caller (replaces the auto-merge and deploy-after-merge jobs in CI):
+#   name: Dependabot auto-merge
+#   on: # zizmor: ignore[dangerous-triggers]
+#     workflow_run:
+#       workflows: [CI]
+#       types: [completed]
+#   permissions: {}
+#   jobs:
+#     merge:
+#       if: >-
+#         github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'pull_request'
+#         && github.event.workflow_run.actor.login == 'dependabot[bot]'
+#       permissions:
+#         contents: write        # merges, when the broker gives no token
+#         pull-requests: write   # reads the PR; comments
+#         actions: write         # fallback-dispatch
+#         id-token: write        # proves to the broker which repo and workflow this is
+#       uses: AardeYamz/infra-workflows/.github/workflows/automerge-broker.yml@<sha> # <tag>
+#       with:
+#         broker-url: ${{ vars.BROKER_URL }}
+#         fallback-dispatch: deploy.yml
+on:
+  workflow_call:
+    outputs:
+      merged:
+        description: "'true' when this run merged the PR, else empty."
+        value: ${{ jobs.merge.outputs.merged }}
+    inputs:
+      broker-url:
+        description: The broker's token address. Empty merges with GITHUB_TOKEN.
+        type: string
+        default: ''
+      merge-method:
+        description: squash, merge or rebase.
+        type: string
+        default: squash
+      fallback-dispatch:
+        description: Space-separated workflow files to dispatch on the default branch after a merge made with GITHUB_TOKEN.
+        type: string
+        default: ''
+      runs-on:
+        description: Runner label. Empty means the caller's vars.RUNNER, else ubuntu-26.04.
+        type: string
+        default: ''
+
+permissions: {}
+
+jobs:
+  merge:
+    if: >-
+      github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success'
+      && github.event.workflow_run.event == 'pull_request'
+      && github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ${{ inputs.runs-on || vars.RUNNER || 'ubuntu-26.04' }}
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+      actions: write
+      id-token: write
+    outputs:
+      merged: ${{ steps.merge.outputs.merged }}
+    steps:
+      - name: Check the PR
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          BASE: ${{ github.event.repository.default_branch }}
+        run: |
+          # The PR whose head is the commit CI passed on (a commit has at most one open PR from a Dependabot branch).
+          n=$(gh api "repos/$GH_REPO/commits/$HEAD_SHA/pulls" --jq '[.[] | select(.state == "open")][0].number // empty')
+          [ -n "$n" ] || { echo "No open PR has $HEAD_SHA as its head; nothing to do."; exit 0; }
+          pr=$(gh api "repos/$GH_REPO/pulls/$n")
+          why=$(jq -r --arg sha "$HEAD_SHA" --arg base "$BASE" --arg repo "$GH_REPO" '
+            if .user.login != "dependabot[bot]" then "not from Dependabot"
+            elif .base.ref != $base then "not into \($base)"
+            elif .head.repo.full_name != $repo then "not from this repo"
+            elif .head.sha != $sha then "its head moved on since CI ran"
+            else empty end' <<<"$pr")
+          [ -z "$why" ] || { echo "PR #$n: $why; not merging."; exit 0; }
+          commits=$(gh api --paginate "repos/$GH_REPO/pulls/$n/commits?per_page=100" | jq -s 'add')
+          if ! jq -e 'length > 0 and all(.[]; .author.login == "dependabot[bot]" and .commit.verification.verified == true)' <<<"$commits" >/dev/null; then
+            echo "PR #$n has a commit that is not Dependabot's or not verified; leaving it for review."; exit 0
+          fi
+          # Dependabot's commit message lists each update as YAML:
+          #   - dependency-name: x
+          #     dependency-type: direct:production
+          #     update-type: version-update:semver-patch
+          # Unsafe: a major bump of anything but a dev-only dependency (an update with no update-type counts as safe, as in
+          # dependabot-auto-merge.yml).
+          verdict=$(jq -r '[.[].commit.message] | join("\n")' <<<"$commits" | awk '
+            function done_entry() { if (name != "") { names = names (names ? ", " : "") name; if (upd == "version-update:semver-major" && dep != "direct:development") unsafe = 1; if (upd != "" && rank(upd) > rank(top)) top = upd } name = dep = upd = "" }
+            function rank(u) { return u ~ /major/ ? 3 : u ~ /minor/ ? 2 : u ~ /patch/ ? 1 : 0 }
+            /^- dependency-name:/ { done_entry(); sub(/^- dependency-name: */, ""); name = $0; next }
+            /^  dependency-type:/ { sub(/^  dependency-type: */, ""); dep = $0; next }
+            /^  update-type:/     { sub(/^  update-type: */, ""); upd = $0; next }
+            END { done_entry(); printf "%s\t%s\t%s\n", (names == "" ? "none" : unsafe ? "unsafe" : "safe"), names, top }')
+          IFS=$'\t' read -r safe names top <<<"$verdict"
+          case "$safe" in
+            safe) echo "PR #$n: safe update ($names, ${top:-no update type})." ;;
+            unsafe) echo "PR #$n: a major update of a production dependency ($names); leaving it for review."; exit 0 ;;
+            *) echo "PR #$n: no Dependabot update list in its commits; leaving it for review."; exit 0 ;;
+          esac
+          { echo "number=$n"; echo "names=$names"; echo "update-type=$top"; echo "safe=true"; } >> "$GITHUB_OUTPUT"
+
+      # `$/` is this repo at the commit of this file, not the caller's checkout.
+      - id: broker
+        if: steps.check.outputs.safe == 'true'
+        uses: $/broker-token
+        with:
+          url: ${{ inputs.broker-url }}
+          grant: merge
+          fallback-token: ${{ github.token }}
+
+      - name: Merge
+        id: merge
+        if: steps.check.outputs.safe == 'true'
+        env:
+          GH_TOKEN: ${{ steps.broker.outputs.token }}
+          SOURCE: ${{ steps.broker.outputs.source }}
+          GH_REPO: ${{ github.repository }}
+          NUMBER: ${{ steps.check.outputs.number }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          METHOD: ${{ inputs.merge-method }}
+          NAMES: ${{ steps.check.outputs.names }}
+          UPDATE_TYPE: ${{ steps.check.outputs.update-type }}
+          CI_URL: ${{ github.event.workflow_run.html_url }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}/attempts/${{ github.run_attempt }}
+        run: |
+          case "$METHOD" in squash|merge|rebase) ;; *) echo "::error::merge-method must be squash, merge or rebase"; exit 1 ;; esac
+          gh pr merge "$NUMBER" "--$METHOD" --match-head-commit "$HEAD_SHA"
+          echo "merged=true" >> "$GITHUB_OUTPUT"
+          as=$([ "$SOURCE" = broker ] && echo "the AardeYamz automation App, so the push to main starts its workflows" || echo "GitHub Actions (no broker token)")
+          # Names go in backticks, so that a scoped package such as `@scope/name` mentions nobody. Only a notice if it fails.
+          gh pr comment "$NUMBER" --body "$(printf '%s\n' "✅ **Auto-merged** ($METHOD) by $as." "" \
+            "- Updated: \`${NAMES//, /\`, \`}\`" "- Update type: \`${UPDATE_TYPE:-unknown}\`" \
+            "- Commit tested: $HEAD_SHA, [CI run]($CI_URL)" "- Merged by: [this workflow run]($RUN_URL)")" ||
+            echo "::notice::Merged, but the comment could not be posted."
+
+      - name: Dispatch after a GITHUB_TOKEN merge
+        if: steps.merge.outputs.merged == 'true' && steps.broker.outputs.source != 'broker' && inputs.fallback-dispatch != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          WORKFLOWS: ${{ inputs.fallback-dispatch }}
+          BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          for w in $WORKFLOWS; do gh workflow run "$w" --ref "$BRANCH"; done
