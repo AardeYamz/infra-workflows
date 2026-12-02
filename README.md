@@ -13,7 +13,7 @@
 
 Shared GitHub Actions for the AardeYamz repos: reusable workflows and the diagram linters they run. Each repo keeps a short caller workflow (its own triggers, concurrency and permissions) that `uses:` a template from here pinned by SHA, so CI logic and action bumps live in one place.
 
-Public on purpose: a public repo can't use a private repo's workflows. Keep it free of secrets, hostnames and anything repo-specific; those belong in the callers.
+Public on purpose: a public repo can only use workflows from public repos. Keep it free of secrets, hostnames and anything repo-specific; those belong in the callers.
 
 ## How it works
 
@@ -39,7 +39,7 @@ flowchart LR
 .github/
   workflows/        reusable templates (workflow_call) and this repo's own workflows
   rulesets/         default-branch ruleset (JSON, applied with gh api)
-  (the repo list lives in the private AardeYamz/dev-repos: Bump consumers and apply-repo-settings.sh read it)
+  (the repo list lives in AardeYamz/dev-repos: Bump consumers and apply-repo-settings.sh read it)
   repo-settings.json  repo settings every repo gets (applied by scripts/apply-repo-settings.sh)
   dependabot.yml    weekly action and npm bumps
   zizmor.yml        zizmor settings for this repo
@@ -61,7 +61,7 @@ Every one also takes `runs-on` (default: the caller's `vars.RUNNER`, else `ubunt
 |---|---|---|---|
 | [`ci.yml`](.github/workflows/ci.yml) | `diagrams`, `d2`, `workflow-lint`, `zizmor`, `codeql`, `dependency-review`, `dependency-review-severity` (`moderate`), `test`, `install`, `node-version`, `python-version`, `docs-only-paths`, `required`, `tests` | One entry point: runs whichever of the checks below the caller turns on in one run (the diagram and workflow linters as steps of one `ci / lint` job; a pins-only merge that already passed on its PR is not checked again on the default branch), plus a test job that a docs-only PR skips (so required checks still report), and a final `ci / gate` job that fails unless every required job succeeded, so a repo can require just `ci / gate`. `required` narrows which jobs the gate waits for (default: every enabled one) |
 | [`diagram-lint.yml`](.github/workflows/diagram-lint.yml) | `mermaid` (`true`), `d2` (`false`), `changed-only` (`true`) | `contents: read` | Runs `mermaid-lint` and/or `d2-lint`. On a PR or push that changes no `*.md` or `*.d2` file, the job passes without linting |
-| [`zizmor.yml`](.github/workflows/zizmor.yml) | `advanced-security` (`true`) | `contents: read`, `security-events: write`, `actions: read` | Lints workflow files with zizmor and uploads SARIF; `false` for private repos without code scanning (annotations and a failing job instead) |
+| [`zizmor.yml`](.github/workflows/zizmor.yml) | `advanced-security` (`true`) | `contents: read`, `security-events: write`, `actions: read` | Lints workflow files with zizmor and uploads SARIF; `false` for repos without code scanning (annotations and a failing job instead) |
 | [`codeql.yml`](.github/workflows/codeql.yml) | `languages` (`javascript-typescript,actions`) | `contents: read`, `security-events: write`, `actions: read` | CodeQL analysis, uploaded to code scanning (needs code scanning) |
 | [`dependency-review.yml`](.github/workflows/dependency-review.yml) | `fail-on-severity` (`moderate`) | `contents: read` | Fails a PR that adds a vulnerable dependency (`pull_request` only) |
 | [`actionlint.yml`](.github/workflows/actionlint.yml) | none | Lints the caller's workflow files with [actionlint](https://github.com/rhysd/actionlint) (syntax, expressions, action inputs, shellcheck on `run:` scripts) |
@@ -113,7 +113,7 @@ npm ci --prefix ../infra-workflows/d2-lint && node ../infra-workflows/d2-lint/li
 
 ## Consumers
 
-All private except v3.yannislam.org, oneplus-dodge-updater and lam-yan-lik. lam-yan-lik is not in repos.json: Dependabot repins it. How each is built, with which keys: `docs/gitops.md` in the private dev-repos. None calls the deprecated `sync-prs`. Adding one: add its caller, then add it to repos.json in the private [dev-repos](https://github.com/AardeYamz/dev-repos) (the one repo list, also read by infra-sites) and to the GitHub App's installation, then run **Bump consumers** by hand (editing the list releases nothing, so nothing else gets a PR).
+v3.yannislam.org, oneplus-dodge-updater and lam-yan-lik are public. lam-yan-lik is not in repos.json: Dependabot repins it. How each is built, with which keys: `docs/gitops.md` in the private dev-repos. None calls the deprecated `sync-prs`. Adding one: add its caller, then add it to repos.json in the private [dev-repos](https://github.com/AardeYamz/dev-repos) (the one repo list, also read by infra-sites) and to the GitHub App's installation, then run **Bump consumers** by hand (editing the list releases nothing, so nothing else gets a PR).
 
 | Repo | Calls |
 |---|---|
@@ -149,7 +149,3 @@ Run by hand on a workstation (moved here from scripts-organize); infra-sites als
 | `scripts/github/projects.py archive-closed` | Archives every Projects board item whose issue is closed (by issue state, not the Status column, so an open issue marked Done stays). Dry run unless `--apply`; `--owner`, `--project 2,5`, `--include-prs` for closed and merged PRs. Needs `gh` with the `project` scope. Archived items are restorable from the board's Archive view. |
 | `scripts/github-desktop/relocate.mjs` | After moving folders, rewrites the repo paths GitHub Desktop (Windows, Node 22+) stores, `github-desktop --from OLD --to NEW [--clone-dir DIR]`, or `claude-sessions` for Claude Code session paths. See its [SKILL.md](scripts/github-desktop/SKILL.md). |
 | `scripts/apply-repo-settings.sh` | Applies [`.github/repo-settings.json`](.github/repo-settings.json) to this repo and every consumer; see [Consumers](#consumers). |
-
-## Licence
-
-[MIT](LICENSE)
