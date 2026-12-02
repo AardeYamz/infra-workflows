@@ -122,6 +122,7 @@ All private except v3.yannislam.org, oneplus-dodge-updater and lam-yan-lik. lam-
 | [infra-sites](https://github.com/AardeYamz/infra-sites) | `actionlint`, `dependabot-auto-merge`, `diagram-lint`, `zizmor` |
 | [scripts-organize](https://github.com/AardeYamz/scripts-organize), [infra-dns-access](https://github.com/AardeYamz/infra-dns-access), [infra-home-server](https://github.com/AardeYamz/infra-home-server) | `actionlint`, `dependabot-auto-merge`, `diagram-lint` |
 | [infra-dns](https://github.com/AardeYamz/infra-dns) | `actionlint`, `diagram-lint` |
+| [infra-token-broker](https://github.com/AardeYamz/infra-token-broker) | `ci` (its Worker is what `retry-broker` and `preview-dispatch-broker` ask) |
 | [scripts-finance](https://github.com/AardeYamz/scripts-finance) | `actionlint`, `dependabot-auto-merge` |
 
 Repo settings that workflow YAML can't set (currently "Always suggest updating pull request branches", and the `no-sync` label) live in [`.github/repo-settings.json`](.github/repo-settings.json). Run `scripts/apply-repo-settings.sh` after changing it or adding a consumer; it patches this repo and every repo in dev-repos `repos.json` with your own `gh` login (admin needed), or just the repos you pass as arguments.
