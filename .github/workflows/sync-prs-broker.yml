@@ -1,0 +1,70 @@
+name: Merge the default branch into PRs (broker)
+
+# After a push to main, merges main into each open, behind, same-repo PR of the calling repo at once, as the AardeYamz
+# automation App, with a one-hour token from the token broker (AardeYamz/infra-token-broker, grant `sync`: Contents, Workflows
+# and Pull requests write on this repo only, from this file on main only). Same logic as infra-sites' hourly sync
+# (scripts/github/repos.py sync-prs): a conflicting PR gets one comment, `no-sync` and Dependabot PRs are skipped, and
+# ci-owned paths take main's copy. Pushes made by the App start the PR's pull_request runs, and it may push workflow changes.
+# Without a token from the broker it does nothing: the hourly sync still runs, and GITHUB_TOKEN could not do this properly.
+#
+# Caller:
+#   on:
+#     push:
+#       branches: [main]
+#   concurrency:
+#     group: sync-prs
+#     cancel-in-progress: false
+#   permissions: {}
+#   jobs:
+#     sync:
+#       permissions:
+#         contents: read    # nothing is written with GITHUB_TOKEN
+#         id-token: write   # proves to the broker which repo and workflow this is
+#       uses: AardeYamz/infra-workflows/.github/workflows/sync-prs-broker.yml@<sha> # <tag>
+#       with:
+#         broker-url: ${{ vars.BROKER_URL }}
+#         ci-owned-paths: src/version.txt dist   # or '20*/*/version.txt'; omit when none
+on:
+  workflow_call:
+    inputs:
+      broker-url:
+        description: The broker's token address. Empty does nothing.
+        type: string
+        default: ''
+      ci-owned-paths:
+        description: Space-separated paths or pathspec globs only CI writes; main's copy wins in a merge.
+        type: string
+        default: ''
+      runs-on:
+        description: Runner label. Empty means the caller's vars.RUNNER, else ubuntu-26.04.
+        type: string
+        default: ''
+
+permissions: {}
+
+jobs:
+  sync:
+    if: github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ${{ inputs.runs-on || vars.RUNNER || 'ubuntu-26.04' }}
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      # `$/` is this repo at the commit of this file, not the caller's checkout.
+      - id: broker
+        uses: $/broker-token
+        with:
+          url: ${{ inputs.broker-url }}
+          grant: sync
+          fallback-token: ${{ github.token }}
+
+      - name: No token from the broker
+        if: steps.broker.outputs.source != 'broker'
+        run: echo "::notice::No token from the broker; leaving the PRs to the hourly sync."
+
+      - if: steps.broker.outputs.source == 'broker'
+        uses: $/pr-sync
+        with:
+          token: ${{ steps.broker.outputs.token }}
+          ci-owned-paths: ${{ inputs.ci-owned-paths }}

@@ -118,5 +118,57 @@ class PreviewDispatchBrokerTest(BrokerTest):
         self.assertNotEqual(self.dispatch(POST_EXIT="1").returncode, 0)
 
 
+# Logs git and python3 calls with the environment that matters, and copies the list file the action writes.
+SYNC_FAKES = {
+    "git": r"""#!/usr/bin/env bash
+jq -cn '$ARGS.positional' --args -- git "$@" "header=${GIT_CONFIG_VALUE_0:-}" >> "$LOG_ARGS"
+[ "$1" != clone ] || mkdir -p "${@: -1}"
+""",
+    "python3": r"""#!/usr/bin/env bash
+jq -cn '$ARGS.positional' --args -- python3 "$@" >> "$LOG_ARGS"
+for ((i=1; i<=$#; i++)); do [ "${!i}" = --list ] && { j=$((i+1)); cp "${!j}" "$LOG_STDIN"; }; done; true
+""",
+}
+
+
+class PrSyncTest(BrokerTest):
+    def sync(self, **env):
+        base = {"GH_TOKEN": "ghs_app", "REPO": "AardeYamz/site", "CI_OWNED": "", "SCRIPT": "/x/repos.py"}
+        with tempfile.TemporaryDirectory() as tmp:
+            for tool, body in SYNC_FAKES.items():
+                with open(os.path.join(tmp, tool), "w", encoding="utf-8") as f:
+                    f.write(body)
+                os.chmod(os.path.join(tmp, tool), 0o755)
+            r = self.run_fake(action_script("pr-sync"), RUNNER_TEMP=tmp, EXTRA_PATH=tmp, **{**base, **env})
+        return r
+
+    def run_fake(self, script, **env):
+        extra = env.pop("EXTRA_PATH", None)
+        if extra:
+            script = f'export PATH="{extra}:$PATH"\n' + script
+        return super().run_fake(script, **env)
+
+    def test_runs_the_sync_for_this_repo_only_with_the_token_in_a_header(self):
+        r = self.sync()
+        self.assertEqual(r.returncode, 0, r.stderr)
+        clone, run = r.calls
+        self.assertEqual(clone[:4], ["git", "clone", "--quiet", "https://github.com/AardeYamz/site.git"])
+        self.assertNotIn("ghs_app", " ".join(clone[:-1]))
+        self.assertTrue(clone[-1].startswith("header=AUTHORIZATION: basic "))
+        self.assertEqual(run[:3], ["python3", "/x/repos.py", "sync-prs"])
+        for flag in ("--apply", "--comment", "--no-fetch"):
+            self.assertIn(flag, run)
+        self.assertEqual(run[run.index("--repo") + 1], "site")
+        self.assertEqual(run[run.index("--owner") + 1], "AardeYamz")
+        self.assertEqual(json.loads(r.read["LOG_STDIN"]), [{"repo": "site"}])
+
+    def test_passes_ci_owned_paths(self):
+        r = self.sync(CI_OWNED=" src/version.txt  dist ")
+        self.assertEqual(json.loads(r.read["LOG_STDIN"]), [{"repo": "site", "ci-owned-paths": ["src/version.txt", "dist"]}])
+
+    def test_no_token_fails(self):
+        self.assertNotEqual(self.sync(GH_TOKEN="").returncode, 0)
+
+
 if __name__ == "__main__":
     unittest.main()
