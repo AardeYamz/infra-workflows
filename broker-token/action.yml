@@ -1,6 +1,6 @@
 name: App token from the broker
 description: >-
-  Exchanges the job's OIDC identity for a one-hour App token limited to this repo, at a token broker. Falls back to
+  Exchanges the job's OIDC identity for a one-hour App token for this repo (or the named targets), at a token broker. Falls back to
   fallback-token on any problem, so it never fails the job. The job needs `id-token: write`.
 
 inputs:
@@ -10,6 +10,9 @@ inputs:
   grant:
     description: The grant to ask for. The broker decides what it allows.
     required: true
+  targets:
+    description: For a cross-repo grant, a JSON array of repo names. Empty for the caller's own repo.
+    default: ''
   audience:
     description: Audience of the identity token, as the broker expects it.
     default: infra-token-broker
@@ -35,6 +38,7 @@ runs:
         URL: ${{ inputs.url }}
         GRANT: ${{ inputs.grant }}
         AUDIENCE: ${{ inputs.audience }}
+        TARGETS: ${{ inputs.targets }}
       run: |
         # Tokens go to curl through stdin, never its arguments (a process list shows those), and are masked when received.
         fallback() { echo "::warning::$1; using the fallback token"; exit 0; }
@@ -47,7 +51,8 @@ runs:
           jq -r '.value // empty') || fallback "GitHub gave no identity token"
         [[ "$identity" =~ ^[A-Za-z0-9._-]+$ ]] || fallback "GitHub gave no identity token"
         echo "::add-mask::$identity"
-        body=$(jq -cn --arg grant "$GRANT" '{grant: $grant}')
+        body=$(jq -cn --arg grant "$GRANT" --argjson targets "${TARGETS:-null}" '{grant: $grant} + if $targets then {targets: $targets} else {} end') ||
+          fallback "targets is not JSON"
         answer=$(printf 'header = "Authorization: Bearer %s"\n' "$identity" |
           curl -fsS --proto =https --max-time 20 --retry 2 -K - -H 'Content-Type: application/json' --data "$body" "$URL") ||
           fallback "The broker refused or did not answer"
