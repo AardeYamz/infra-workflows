@@ -170,5 +170,89 @@ class PrSyncTest(BrokerTest):
         self.assertNotEqual(self.sync(GH_TOKEN="").returncode, 0)
 
 
+# Answers the PR lookups of automerge-broker.yml's check, applying --jq like gh does.
+CHECK_GH = r"""#!/usr/bin/env bash
+args=("$@"); path=""; q=""
+for ((i=0; i<${#args[@]}; i++)); do
+  case "${args[$i]}" in --jq) q="${args[$((i+1))]}" ;; repos/*) path="${args[$i]}" ;; esac
+done
+case "$path" in
+  */commits/*/pulls) out="$PULLS" ;;
+  */pulls/*/commits*) out="$COMMITS" ;;
+  */pulls/*) out="$PR" ;;
+  *) echo "unexpected: gh $*" >&2; exit 99 ;;
+esac
+if [ -n "$q" ]; then jq -r "$q" <<< "$out"; else printf '%s' "$out"; fi
+"""
+
+DEP = "dependabot[bot]"
+
+
+def msg(*entries):
+    lines = ["Bump things", "", "---", "updated-dependencies:"]
+    for name, dep, upd in entries:
+        lines += [f"- dependency-name: {name}", f"  dependency-type: {dep}"] + ([f"  update-type: {upd}"] if upd else [])
+    return "\n".join(lines + ["...", "", "Signed-off-by: dependabot[bot] <support@github.com>"])
+
+
+class AutomergeCheckTest(BrokerTest):
+    def check(self, pr=None, commits=None, pulls=None):
+        pr = {"user": {"login": DEP}, "base": {"ref": "main"}, "head": {"repo": {"full_name": "o/r"}, "sha": "abc"}, **(pr or {})}
+        if commits is None:
+            commits = [{"author": {"login": DEP}, "commit": {"verification": {"verified": True},
+                        "message": msg(("lodash", "direct:production", "version-update:semver-patch"))}}]
+        pulls = [{"number": 5, "state": "open"}] if pulls is None else pulls
+        with tempfile.TemporaryDirectory() as tmp:
+            with open(os.path.join(tmp, "gh"), "w", encoding="utf-8") as f:
+                f.write(CHECK_GH)
+            os.chmod(os.path.join(tmp, "gh"), 0o755)
+            script = f'export PATH="{tmp}:$PATH"\n' + textwrap.dedent(step("automerge-broker.yml", "Check the PR").split("        run: |\n", 1)[1])
+            return self.run_fake(script, GH_REPO="o/r", HEAD_SHA="abc", BASE="main",
+                                 PR=json.dumps(pr), COMMITS=json.dumps(commits), PULLS=json.dumps(pulls))
+
+    def outputs(self, r):
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return dict(line.split("=", 1) for line in r.read["GITHUB_OUTPUT"].splitlines())
+
+    def commit(self, *entries, author=DEP, verified=True):
+        return {"author": {"login": author}, "commit": {"verification": {"verified": verified}, "message": msg(*entries)}}
+
+    def test_a_safe_update_is_merged(self):
+        out = self.outputs(self.check())
+        self.assertEqual(out, {"number": "5", "names": "lodash", "update-type": "version-update:semver-patch", "safe": "true"})
+
+    def test_grouped_updates_take_the_highest_type(self):
+        c = self.commit(("a", "direct:production", "version-update:semver-patch"), ("b", "direct:production", "version-update:semver-minor"))
+        out = self.outputs(self.check(commits=[c]))
+        self.assertEqual((out["names"], out["update-type"]), ("a, b", "version-update:semver-minor"))
+
+    def test_a_major_bump_is_safe_only_for_a_dev_dependency(self):
+        dev = self.commit(("jest", "direct:development", "version-update:semver-major"))
+        self.assertEqual(self.outputs(self.check(commits=[dev]))["safe"], "true")
+        for dep in ("direct:production", "indirect"):
+            prod = self.commit(("a", "direct:production", "version-update:semver-patch"), ("react", dep, "version-update:semver-major"))
+            self.assertEqual(self.outputs(self.check(commits=[prod])), {})
+
+    def test_an_update_without_a_type_counts_as_safe(self):
+        self.assertEqual(self.outputs(self.check(commits=[self.commit(("x", "direct:production", ""))]))["safe"], "true")
+
+    def test_leaves_anything_else_alone(self):
+        cases = [
+            {"pr": {"user": {"login": "someone"}}},
+            {"pr": {"base": {"ref": "dev"}}},
+            {"pr": {"head": {"repo": {"full_name": "fork/r"}, "sha": "abc"}}},
+            {"pr": {"head": {"repo": {"full_name": "o/r"}, "sha": "newer"}}},
+            {"commits": [self.commit(("a", "direct:production", "version-update:semver-patch"), author="someone")]},
+            {"commits": [self.commit(("a", "direct:production", "version-update:semver-patch"), verified=False)]},
+            {"commits": [{"author": {"login": DEP}, "commit": {"verification": {"verified": True}, "message": "no list"}}]},
+            {"commits": []},
+            {"pulls": []},
+            {"pulls": [{"number": 5, "state": "closed"}]},
+        ]
+        for case in cases:
+            with self.subTest(case=case):
+                self.assertEqual(self.outputs(self.check(**case)), {})
+
+
 if __name__ == "__main__":
     unittest.main()
