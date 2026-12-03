@@ -9,14 +9,13 @@ name: Bump consumers
 # that repo's matrix job. Floating tags (v1) are ignored; only full 40-character SHA pins are rewritten.
 #
 # The repos come from repos.json in the private AardeYamz/dev-repos (every repo except this one).
-# Tokens come from the AardeYamz automation GitHub App (variable APP_CLIENT_ID, secret APP_PRIVATE_KEY): one-hour tokens, each
-# limited to one repo and what is needed there (Contents read on dev-repos; Contents, Pull requests and Workflows write plus
-# Actions read on each consumer).
+# Tokens come from the token broker (variable BROKER_URL; grants `consumers-list` and `bump-consumers`): one hour, one repo
+# each (Contents read on dev-repos; Contents, Pull requests and Workflows write plus Actions read on each consumer). While
+# this repo still holds the App key (secret APP_PRIVATE_KEY), that is the fallback, also for a repo the broker does not list.
 # GITHUB_TOKEN cannot reach other repos, and PRs it opened would not start their CI.
+# The bump job runs only the command below, never a consumer's code: it holds `id-token: write`.
 # Only a tag whose commit is on main is bumped to, so a tag pushed from a branch cannot reach the consumers.
 on:
-  push:
-    tags: ['v[0-9]+.[0-9]+.[0-9]+']
   workflow_dispatch:
     inputs:
       tag:
@@ -35,6 +34,10 @@ jobs:
   release:
     runs-on: ${{ vars.RUNNER || 'ubuntu-26.04' }}
     timeout-minutes: 5
+    permissions:
+      contents: read
+      id-token: write
+    if: github.ref == 'refs/heads/main'
     outputs:
       tag: ${{ steps.r.outputs.tag }}
       sha: ${{ steps.r.outputs.sha }}
@@ -44,8 +47,16 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Mint a token to read the repo list
+      - id: broker
+        uses: $/broker-token
+        with:
+          url: ${{ vars.BROKER_URL }}
+          grant: consumers-list
+          targets: '["dev-repos"]'
+          fallback-token: ''
+      - name: Mint with the App key (fallback)
         id: app
+        if: steps.broker.outputs.source != 'broker'
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           client-id: ${{ vars.APP_CLIENT_ID }}
@@ -57,7 +68,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: AardeYamz/dev-repos
-          token: ${{ steps.app.outputs.token }}
+          token: ${{ steps.broker.outputs.token || steps.app.outputs.token }}
           path: list
           sparse-checkout: repos.json
           sparse-checkout-cone-mode: false
@@ -65,13 +76,10 @@ jobs:
       - id: r
         env:
           INPUT_TAG: ${{ inputs.tag }}
-          REF_TYPE: ${{ github.ref_type }}
-          REF_NAME: ${{ github.ref_name }}
           SELF: ${{ github.event.repository.name }}
         run: |
           tag="$INPUT_TAG"
-          [ -n "$tag" ] || { [ "$REF_TYPE" = tag ] && tag="$REF_NAME"; } \
-            || tag=$(git tag --list 'v[0-9]*.[0-9]*.[0-9]*' --sort=-v:refname | head -n1)
+          [ -n "$tag" ] || tag=$(git tag --list 'v[0-9]*.[0-9]*.[0-9]*' --sort=-v:refname | head -n1)
           sha=$(git rev-parse "refs/tags/$tag^{commit}")
           git merge-base --is-ancestor "$sha" origin/main \
             || { echo "::error::$tag ($sha) is not on main: only released commits are bumped to."; exit 1; }
@@ -86,36 +94,160 @@ jobs:
 
   bump:
     needs: release
-    uses: ./.github/workflows/bump-repos.yml
-    with:
-      branch: chore/workflows-bump
-      paths: .github/workflows
-      # Only full 40-character SHA pins are rewritten; floating tags (v1) are left alone. This repo replaces
-      # AardeYamz/workflows (docs/naming.md in dev-repos): pins on either name are moved to this one.
-      # The check is part of the command, not of `release`: re-running failed jobs does not run `release` again. It stops
-      # the job rather than leaving the files unchanged, which would make create-pull-request close the open bump PR.
-      cmd: |
-        if [ "$ALLOW_OLDER" != true ]; then
-          tags=$(git ls-remote --tags --refs --sort=-v:refname "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" 'v[0-9]*.[0-9]*.[0-9]*')
-          newest=${tags%%$'\n'*}
-          newest=${newest##*refs/tags/}
-          [ -n "$newest" ] || { echo "::error::Could not read the release tags."; exit 1; }
-          if [ "$TAG" != "$newest" ] && [ "$(printf '%s\n' "$TAG" "$newest" | sort -V | sed -n 1p)" = "$TAG" ]; then
-            echo "::error::$TAG is older than $newest: not moving this repo back."
-            exit 1
-          fi
-        fi
-        shopt -s nullglob
-        files=(.github/workflows/*.yml .github/workflows/*.yaml)
-        [ ${#files[@]} -gt 0 ] || exit 0
-        perl -pi -e 's{AardeYamz/(?:infra-)?workflows/([\w./-]+@)[0-9a-f]{40}( +# +)v\d+\.\d+\.\d+}{AardeYamz/infra-workflows/$1$ENV{SHA}$2$ENV{TAG}}g' "${files[@]}"
-      title: Bump shared workflows to ${{ needs.release.outputs.tag }}
-      body: Repins the `AardeYamz/infra-workflows` reusable workflows to `${{ needs.release.outputs.tag }}` (opened by that repo's Bump consumers workflow).
-      env: >-
-        {"TAG": "${{ needs.release.outputs.tag }}", "SHA": "${{ needs.release.outputs.sha }}",
-        "ALLOW_OLDER": "${{ inputs.allow-older == true }}"}
-      repos: ${{ needs.release.outputs.repos }}
-      auto-merge: true
-      app-client-id: ${{ vars.APP_CLIENT_ID }}
-    secrets:
-      app-private-key: ${{ secrets.APP_PRIVATE_KEY }}
+    runs-on: ${{ vars.RUNNER || 'ubuntu-26.04' }}
+    timeout-minutes: 135
+    permissions:
+      id-token: write
+    strategy:
+      fail-fast: false
+      matrix:
+        entry: ${{ fromJSON(needs.release.outputs.repos) }}
+    steps:
+      - id: broker
+        uses: $/broker-token
+        with:
+          url: ${{ vars.BROKER_URL }}
+          grant: bump-consumers
+          targets: '["${{ matrix.entry.repo }}"]'
+          fallback-token: ''
+      - name: Mint with the App key (fallback)
+        id: app
+        if: steps.broker.outputs.source != 'broker'
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.APP_CLIENT_ID }}
+          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ matrix.entry.repo }}
+          permission-contents: write
+          permission-pull-requests: write
+          permission-workflows: write
+          permission-actions: read          # the PR's workflow runs, for auto-merge
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ github.repository_owner }}/${{ matrix.entry.repo }}
+          token: ${{ steps.broker.outputs.token || steps.app.outputs.token }}
+          persist-credentials: false
+
+      # This repo replaces AardeYamz/workflows (docs/naming.md in dev-repos): pins on either name are moved to this one. Only
+      # full 40-character SHA pins are rewritten. The tag check is here, not in `release`: re-running failed jobs does not run
+      # `release` again, and it must stop the job, or create-pull-request would close the open bump PR.
+      - name: Repin the shared workflows
+        env:
+          TAG: ${{ needs.release.outputs.tag }}
+          SHA: ${{ needs.release.outputs.sha }}
+          ALLOW_OLDER: ${{ inputs.allow-older == true }}
+        run: |
+            if [ "$ALLOW_OLDER" != true ]; then
+              tags=$(git ls-remote --tags --refs --sort=-v:refname "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" 'v[0-9]*.[0-9]*.[0-9]*')
+              newest=${tags%%$'\n'*}
+              newest=${newest##*refs/tags/}
+              [ -n "$newest" ] || { echo "::error::Could not read the release tags."; exit 1; }
+              if [ "$TAG" != "$newest" ] && [ "$(printf '%s\n' "$TAG" "$newest" | sort -V | sed -n 1p)" = "$TAG" ]; then
+                echo "::error::$TAG is older than $newest: not moving this repo back."
+                exit 1
+              fi
+            fi
+            shopt -s nullglob
+            files=(.github/workflows/*.yml .github/workflows/*.yaml)
+            [ ${#files[@]} -gt 0 ] || exit 0
+            perl -pi -e 's{AardeYamz/(?:infra-)?workflows/([\w./-]+@)[0-9a-f]{40}( +# +)v\d+\.\d+\.\d+}{AardeYamz/infra-workflows/$1$ENV{SHA}$2$ENV{TAG}}g' "${files[@]}"
+
+      - id: pr
+        uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1 # v8.1.3
+        with:
+          token: ${{ steps.broker.outputs.token || steps.app.outputs.token }}
+          branch: chore/workflows-bump
+          add-paths: .github/workflows
+          commit-message: Bump shared workflows to ${{ needs.release.outputs.tag }}
+          title: Bump shared workflows to ${{ needs.release.outputs.tag }}
+          body: |
+            Repins the `AardeYamz/infra-workflows` reusable workflows to `${{ needs.release.outputs.tag }}` (opened by that repo's Bump consumers workflow).
+
+            🤖 Generated with [Claude Code](https://claude.com/claude-code)
+
+      - name: Wait for the PR's workflow runs, then merge
+        if: steps.pr.outputs.pull-request-number != '' && steps.pr.outputs.pull-request-operation != 'closed'
+        env:
+          GH_TOKEN: ${{ steps.broker.outputs.token || steps.app.outputs.token }}
+          REPO: ${{ github.repository_owner }}/${{ matrix.entry.repo }}
+          PR: ${{ steps.pr.outputs.pull-request-number }}
+          BRANCH: chore/workflows-bump
+          METHOD: squash
+          WAIT_MINUTES: 60
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}/attempts/${{ github.run_attempt }}
+        run: |
+          case "$METHOD" in squash|merge|rebase) ;; *) echo "::error::merge-method must be squash, merge or rebase"; exit 1 ;; esac
+          # PR state and merge try `gh` (GraphQL) first and fall back to REST when that fails (such as a spent GraphQL quota).
+          # CI state comes from the head commit's workflow runs (Actions read): a fine-grained token cannot read check runs.
+          # A refused permission fails at once; any other failed call is retried on the next poll.
+          bad='"failure", "cancelled", "timed_out", "action_required", "stale", "startup_failure"'
+          pr_info() {
+            gh pr view "$PR" -R "$REPO" --json state,headRefOid --jq '"\(.state | ascii_downcase) \(.headRefOid)"' 2>/dev/null \
+              || gh api "repos/$REPO/pulls/$PR" --jq '"\(.state) \(.head.sha)"'
+          }
+          # Newest run of each workflow and event: a rerun or a newer run replaces a superseded one. Prints a verdict line
+          # (pass, fail or pending), then the failed runs, or for a pass every run as a Markdown list.
+          ci_state() {  # $1 = head sha
+            gh api "repos/$REPO/actions/runs?head_sha=$1&per_page=100" --jq "
+              [.workflow_runs | group_by([.workflow_id, .event])[] | max_by(.run_number)]
+              | [.[] | select(.conclusion | IN($bad))] as \$failed
+              | if (\$failed | length) > 0 then \"fail\", (\$failed[] | \"  \\(.name): \\(.conclusion)\")
+                elif all(.[]; .conclusion | IN(\"success\", \"neutral\", \"skipped\")) and any(.[]; .conclusion == \"success\") then \"pass\", (.[] | \"- [\(.name)](\(.html_url)) (\(.event)): \(.conclusion)\")
+                else \"pending\" end"
+          }
+          # Prints the last API error and gives up if the token is not allowed to make the call: waiting cannot fix that.
+          api_error() {
+            cat "$RUNNER_TEMP/api.err" >&2
+            if grep -q 'Resource not accessible' "$RUNNER_TEMP/api.err"; then
+              echo "::error::$REPO#$PR: the token lacks a permission (see the call above); leaving the PR open."
+              exit 1
+            fi
+          }
+          comment_passed() {  # $1 = head sha, $2 = the runs as a Markdown list
+            local marker="<!-- bump-auto-merge:$1 -->" seen body
+            # A re-run must not comment twice on one commit.
+            seen=$(gh api --paginate "repos/$REPO/issues/$PR/comments" --jq ".[] | select(.body | startswith(\"$marker\")) | .id") || return
+            [ -z "$seen" ] || return 0
+            body=$(printf '%s\n' "$marker" "✅ **All workflow runs passed, merging automatically** ($METHOD)." "" "$2" "" \
+              "- Commit tested: $1" "- Merging from: [this workflow run]($RUN_URL)")
+            gh api "repos/$REPO/issues/$PR/comments" -f body="$body" --silent
+          }
+          merge_pr() {  # $1 = head sha
+            gh pr merge "$PR" -R "$REPO" "--$METHOD" --match-head-commit "$1" --delete-branch 2>/dev/null && return
+            gh api -X PUT "repos/$REPO/pulls/$PR/merge" -f merge_method="$METHOD" -f sha="$1" --silent
+            gh api -X DELETE "repos/$REPO/git/refs/heads/$BRANCH" --silent || true
+          }
+          deadline=$(( SECONDS + 60 * (WAIT_MINUTES > 120 ? 120 : WAIT_MINUTES) ))
+          green_sha=''
+          pause=30
+          while [ "$SECONDS" -lt "$deadline" ]; do
+            sleep "$pause"
+            pause=30
+            read -r pr_state sha < <(pr_info 2>"$RUNNER_TEMP/api.err" || true)
+            [ -n "${sha:-}" ] || { api_error; continue; }
+            [ "$pr_state" = open ] || { echo "PR is $pr_state; nothing to merge."; exit 0; }
+            ci=$(ci_state "$sha" 2>"$RUNNER_TEMP/api.err") || { api_error; continue; }
+            verdict=${ci%%$'\n'*}
+            if [ "$verdict" = fail ]; then
+              echo "::error::$REPO#$PR: a workflow run failed; leaving the PR open for review."
+              echo "${ci#*$'\n'}"
+              exit 1
+            fi
+            # Green: at least one run, all finished well, the same head commit on two polls in a row.
+            if [ "$verdict" = pass ]; then
+              if [ "$green_sha" = "$sha" ]; then
+                comment_passed "$sha" "${ci#*$'\n'}" || echo "::warning::$REPO#$PR: could not comment before merging."
+                merge_pr "$sha"
+                echo "Merged $REPO#$PR at $sha" >> "$GITHUB_STEP_SUMMARY"
+                exit 0
+              fi
+              green_sha=$sha  # confirm shortly
+              pause=15
+            else
+              green_sha=''
+            fi
+          done
+          echo "::error::$REPO#$PR: workflow runs did not finish in time; leaving the PR open."
+          exit 1
