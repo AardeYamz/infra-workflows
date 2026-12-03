@@ -98,7 +98,7 @@ jobs:
 |---|---|---|
 | [`selftest.yml`](.github/workflows/selftest.yml) | PR, push to `main`, manual | Linters from source and their fixtures, then `diagram-lint`, `zizmor`, `codeql` and `dependency-review` called locally (`./`); these are the required checks |
 | [`release.yml`](.github/workflows/release.yml) | Push to `main`, manual | Tags and releases the next version, moves `v1`, dispatches Bump consumers |
-| [`bump-consumers.yml`](.github/workflows/bump-consumers.yml) | Dispatched by Release, a pushed `vX.Y.Z` tag, manual | Repin PR in each consumer repo |
+| [`bump-consumers.yml`](.github/workflows/bump-consumers.yml) | Dispatched by Release, manual | Repin PR in each consumer repo |
 | [`sync-clock.yml`](.github/workflows/sync-clock.yml) | Starts its own next run; schedule as a restart; manual | Every hour starts infra-sites' PR sync and its retry of lost runs with an App token, then waits in the `hourly` environment (a wait timer, no runner) |
 | [`scorecard.yml`](.github/workflows/scorecard.yml) | Weekly, push to `main`, branch protection changes, manual | OpenSSF Scorecard (repo-only; Scorecard won't publish from a reusable workflow) |
 

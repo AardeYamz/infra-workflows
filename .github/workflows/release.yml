@@ -10,9 +10,8 @@ name: Release
 # Merges that only touch docs or the consumer list release nothing (paths-ignore below), so consumers get no PR for a
 # README edit. After adding a consumer, run Bump consumers by hand to pin it to the current release.
 #
-# Tags and releases made with GITHUB_TOKEN start no workflows, so bump-consumers.yml's own `push: tags` trigger would not
-# fire; hence the explicit dispatch (workflow_dispatch is the one event GITHUB_TOKEN may start). A tag pushed by hand still
-# triggers bump-consumers.yml directly.
+# Tags and releases made with GITHUB_TOKEN start no workflows; hence the explicit dispatch (workflow_dispatch is the one
+# event GITHUB_TOKEN may start). After pushing a tag by hand, run Bump consumers by hand too.
 on:
   push:
     branches: [main]
