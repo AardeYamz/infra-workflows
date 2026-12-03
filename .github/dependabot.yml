@@ -9,6 +9,8 @@ updates:
       time: "06:00"
     cooldown:
       default-days: 7
+      # Our own Worker package (deploy-cloudflare): its releases are ours, so take them at the next run, not a week later.
+      exclude: ["AardeYamz/infra-cf-worker"]
   - package-ecosystem: npm
     directories: ["/mermaid-lint", "/d2-lint"]
     schedule:
