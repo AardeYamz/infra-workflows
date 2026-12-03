@@ -5,9 +5,9 @@ name: Sync clock
 # is too unreliable for that: in infra-sites it fires a few times a day. So each run starts the sync at once, then waits in
 # the `hourly` environment, whose wait timer holds the second job without using a runner, and starts the next run.
 #
-# The sync is started with a one-hour token from the AardeYamz automation GitHub App (variable APP_CLIENT_ID, secret
-# APP_PRIVATE_KEY), limited to infra-sites and Actions write. The next run is started with GITHUB_TOKEN: workflow_dispatch is
-# the event it may send.
+# The sync is started with a one-hour token for infra-sites with Actions write, from the token broker (grant `sync-clock`,
+# variable BROKER_URL). While the repo still holds the App key (secret APP_PRIVATE_KEY), that is the fallback; remove it with
+# the secret. The next run is started with GITHUB_TOKEN: workflow_dispatch is the event it may send.
 #
 # One chain at a time (the concurrency group: a waiting run holds it). If the chain ever breaks, the schedule below starts it
 # again. Stop it: `gh workflow disable sync-clock.yml`, then cancel the waiting run. Change the interval: the environment's
@@ -28,9 +28,20 @@ jobs:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-26.04
     timeout-minutes: 5
+    permissions:
+      id-token: write   # proves to the broker which repo and workflow this is
     steps:
-      - name: Mint a token for infra-sites
+      - id: broker
+        uses: $/broker-token
+        with:
+          url: ${{ vars.BROKER_URL }}
+          grant: sync-clock
+          targets: '["infra-sites"]'
+          fallback-token: ''
+
+      - name: Mint a token for infra-sites with the App key (fallback)
         id: app
+        if: steps.broker.outputs.source != 'broker'
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           client-id: ${{ vars.APP_CLIENT_ID }}
@@ -40,13 +51,13 @@ jobs:
           permission-actions: write
       - name: Start the sync
         env:
-          GH_TOKEN: ${{ steps.app.outputs.token }}
+          GH_TOKEN: ${{ steps.broker.outputs.token || steps.app.outputs.token }}
           OWNER: ${{ github.repository_owner }}
         run: gh workflow run bulk-repos.yml -R "$OWNER/infra-sites" --ref main -f task=sync-prs -f apply=true -f repos=all
       - name: Start the retry of lost runs
-        if: ${{ !cancelled() && steps.app.outcome == 'success' }}   # also when the sync could not start
+        if: ${{ !cancelled() && (steps.broker.outputs.source == 'broker' || steps.app.outcome == 'success') }}   # also when the sync could not start
         env:
-          GH_TOKEN: ${{ steps.app.outputs.token }}
+          GH_TOKEN: ${{ steps.broker.outputs.token || steps.app.outputs.token }}
           OWNER: ${{ github.repository_owner }}
         run: gh workflow run retry-lost-runs.yml -R "$OWNER/infra-sites" --ref main -f apply=true
 
