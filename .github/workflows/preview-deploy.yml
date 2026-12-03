@@ -47,6 +47,8 @@ name: Preview deploy
 #   cloudflare  ../../deploy-cloudflare/action.yml  `wrangler deploy` with the caller's wrangler.jsonc.
 #               Secrets deploy-token and deploy-account-id; optional access-gated and keep-routes (for a token limited to
 #               one Worker: routes in wrangler.jsonc are then not applied; run `wrangler triggers deploy` after changing them).
+#               access-gated also installs @aardeyamz/infra-cf-worker (AardeYamz/infra-cf-worker, pinned in the action), so
+#               the caller's worker.mjs can `import { createWorker } from '@aardeyamz/infra-cf-worker'`.
 #   vercel      ../../deploy-vercel/action.yml  `site/` to production of a previews project.
 #               Secret deploy-token; inputs vercel-org-id and vercel-project-id.
 # For any other host, leave `provider` empty and set `deploy-command`.

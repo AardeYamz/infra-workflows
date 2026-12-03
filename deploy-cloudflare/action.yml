@@ -9,7 +9,7 @@ inputs:
     description: Cloudflare account ID.
     required: true
   access-gated:
-    description: "`true` passes access-aud to the Worker as ACCESS_AUD, and fails if it is empty."
+    description: "`true` passes access-aud to the Worker as ACCESS_AUD, and fails if it is empty. It also installs @aardeyamz/infra-cf-worker (the Access-gated Worker) in the caller's node_modules, so its Worker can import it."
     default: 'false'
   access-aud:
     description: The Access audience tag(s), comma-separated.
@@ -24,6 +24,14 @@ inputs:
 runs:
   using: composite
   steps:
+    # The caller's worker/worker.mjs imports '@aardeyamz/infra-cf-worker'; wrangler bundles it from node_modules. Pinned here,
+    # so a Worker fix reaches every caller with the next release of this repo. A caller still on its own copy ignores it.
+    - name: Install the Access-gated Worker package
+      if: inputs.access-gated == 'true'
+      uses: AardeYamz/infra-cf-worker@159cda853b9aed66b1f6c3753dead5d2d6fd23e5 # v1.0.0
+      with:
+        path: .
+
     - name: Deploy to Cloudflare
       shell: bash
       env:
