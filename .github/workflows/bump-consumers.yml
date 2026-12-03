@@ -10,8 +10,9 @@ name: Bump consumers
 #
 # The repos come from repos.json in the private AardeYamz/dev-repos (every repo except this one).
 # Tokens come from the token broker (variable BROKER_URL; grants `consumers-list` and `bump-consumers`): one hour, one repo
-# each (Contents read on dev-repos; Contents, Pull requests and Workflows write plus Actions read on each consumer). While
-# this repo still holds the App key (secret APP_PRIVATE_KEY), that is the fallback, also for a repo the broker does not list.
+# each (Contents read on dev-repos; Contents, Pull requests and Workflows write plus Actions read on each consumer). This repo
+# holds no App key: without a token from the broker a job fails. A new consumer must be added to the broker's list.
+# infra-token-broker is skipped on purpose (no grant may write to it); its Dependabot repins it.
 # GITHUB_TOKEN cannot reach other repos, and PRs it opened would not start their CI.
 # The bump job runs only the command below, never a consumer's code: it holds `id-token: write`.
 # Only a tag whose commit is on main is bumped to, so a tag pushed from a branch cannot reach the consumers.
@@ -54,21 +55,15 @@ jobs:
           grant: consumers-list
           targets: '["dev-repos"]'
           fallback-token: ''
-      - name: Mint with the App key (fallback)
-        id: app
-        if: steps.broker.outputs.source != 'broker'
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
-        with:
-          client-id: ${{ vars.APP_CLIENT_ID }}
-          private-key: ${{ secrets.APP_PRIVATE_KEY }}
-          owner: ${{ github.repository_owner }}
-          repositories: dev-repos
-          permission-contents: read
+      - name: Require the broker's token
+        env:
+          SOURCE: ${{ steps.broker.outputs.source }}
+        run: test "$SOURCE" = broker || { echo "::error::the broker gave no token"; exit 1; }
       - name: Get the repo list
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: AardeYamz/dev-repos
-          token: ${{ steps.broker.outputs.token || steps.app.outputs.token }}
+          token: ${{ steps.broker.outputs.token }}
           path: list
           sparse-checkout: repos.json
           sparse-checkout-cone-mode: false
@@ -88,7 +83,7 @@ jobs:
             echo "sha=$sha"
             # Every listed repo but this one, whatever it is called now. One line: a step output can't span lines. Names
             # only: this repo's logs are public, and the rest of repos.json (runner sizing) is not theirs to show.
-            echo "repos=$(jq -c --arg self "$SELF" 'map(select(.repo != $self) | {repo})' list/repos.json)"
+            echo "repos=$(jq -c --arg self "$SELF" 'map(select(.repo != $self and .repo != "infra-token-broker") | {repo})' list/repos.json)"
           } >> "$GITHUB_OUTPUT"
           echo "Bumping consumers to $tag ($sha)" >> "$GITHUB_STEP_SUMMARY"
 
@@ -110,24 +105,15 @@ jobs:
           grant: bump-consumers
           targets: '["${{ matrix.entry.repo }}"]'
           fallback-token: ''
-      - name: Mint with the App key (fallback)
-        id: app
-        if: steps.broker.outputs.source != 'broker'
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
-        with:
-          client-id: ${{ vars.APP_CLIENT_ID }}
-          private-key: ${{ secrets.APP_PRIVATE_KEY }}
-          owner: ${{ github.repository_owner }}
-          repositories: ${{ matrix.entry.repo }}
-          permission-contents: write
-          permission-pull-requests: write
-          permission-workflows: write
-          permission-actions: read          # the PR's workflow runs, for auto-merge
+      - name: Require the broker's token
+        env:
+          SOURCE: ${{ steps.broker.outputs.source }}
+        run: test "$SOURCE" = broker || { echo "::error::the broker gave no token"; exit 1; }
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: ${{ github.repository_owner }}/${{ matrix.entry.repo }}
-          token: ${{ steps.broker.outputs.token || steps.app.outputs.token }}
+          token: ${{ steps.broker.outputs.token }}
           persist-credentials: false
 
       # This repo replaces AardeYamz/workflows (docs/naming.md in dev-repos): pins on either name are moved to this one. Only
@@ -157,7 +143,7 @@ jobs:
       - id: pr
         uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1 # v8.1.3
         with:
-          token: ${{ steps.broker.outputs.token || steps.app.outputs.token }}
+          token: ${{ steps.broker.outputs.token }}
           branch: chore/workflows-bump
           add-paths: .github/workflows
           commit-message: Bump shared workflows to ${{ needs.release.outputs.tag }}
@@ -170,7 +156,7 @@ jobs:
       - name: Wait for the PR's workflow runs, then merge
         if: steps.pr.outputs.pull-request-number != '' && steps.pr.outputs.pull-request-operation != 'closed'
         env:
-          GH_TOKEN: ${{ steps.broker.outputs.token || steps.app.outputs.token }}
+          GH_TOKEN: ${{ steps.broker.outputs.token }}
           REPO: ${{ github.repository_owner }}/${{ matrix.entry.repo }}
           PR: ${{ steps.pr.outputs.pull-request-number }}
           BRANCH: chore/workflows-bump
