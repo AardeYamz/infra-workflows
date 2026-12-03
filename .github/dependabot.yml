@@ -2,7 +2,7 @@
 version: 2
 updates:
   - package-ecosystem: github-actions
-    directories: ["/", "/mermaid-lint", "/d2-lint"]
+    directories: ["/", "/mermaid-lint", "/d2-lint", "/deploy-cloudflare"]
     schedule:
       interval: weekly
       day: monday
