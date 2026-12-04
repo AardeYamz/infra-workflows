@@ -1,7 +1,7 @@
 name: CI
 
-# One entry point for a repo's checks: diagram lint, workflow lint (actionlint + zizmor), CodeQL, dependency review and a
-# test job, as jobs of one run. The caller turns on what it wants. A `changes` job decides whether a pull request touched
+# One entry point for a repo's checks: diagram lint, workflow lint (actionlint + zizmor), a secret scan (gitleaks), CodeQL,
+# dependency review and a test job, as jobs of one run. The caller turns on what it wants. A `changes` job decides whether a pull request touched
 # anything beyond docs, and `test` is skipped (which counts as passed for required checks) when it did not, which a
 # workflow-level `paths:` filter cannot do. The linters run as steps of one `lint` job. A push to the default branch that
 # only merges moved `uses:` pins, with the same files this workflow passed on the pull request, skips lint and tests (not
@@ -45,9 +45,15 @@ name: CI
 # Gate: the last job, `ci / gate`, waits for every other job and fails unless every required one succeeded, so a repo can
 # require the single check `ci / gate` and never merge with a job unfinished, failed, cancelled or silently skipped.
 # By default every job the caller turned on is required. Narrow it per repo with `required`, a space-separated list of job
-# names (diagrams actionlint zizmor codeql dependency-review test tests), e.g. `required: diagrams actionlint test`. A required job
+# names (diagrams actionlint zizmor gitleaks codeql dependency-review test tests), e.g. `required: diagrams actionlint test`. A required job
 # must succeed; the only skips that count as passed are `test` and `tests` on a docs-only PR, lint and tests on a pins-only
 # merge, and `dependency-review` outside a PR. `diagrams`, `actionlint` and `zizmor` all stand for the `lint` job.
+#
+# Secrets: `gitleaks` scans the commits a run adds (a PR's commits; a push's new commits; the whole history on a manual or
+# scheduled run) and fails on any finding, which fails `ci / gate`. It is on by default in public repos (`gitleaks: auto`);
+# `true` turns it on in a private repo too, `false` turns it off. Values are redacted in the log. A repo's own `.gitleaks.toml`
+# replaces the built-in config (start it with `[extend]` `useDefault = true`), and `.gitleaksignore` lists accepted findings
+# by fingerprint.
 on:
   workflow_call:
     inputs:
@@ -71,6 +77,11 @@ on:
         description: Upload zizmor's SARIF to code scanning (false on private repos without it).
         type: boolean
         default: true
+      gitleaks:
+        description: >-
+          Scan the new commits for secrets with gitleaks and fail on a finding: auto (public repos only), true or false.
+        type: string
+        default: auto
       codeql:
         description: Run CodeQL. Needs code scanning (public repos, or paid private).
         type: boolean
@@ -116,7 +127,7 @@ on:
         default: ':(glob)**/*.md :(glob)docs/** LICENSE .gitignore'
       required:
         description: >-
-          Space-separated jobs that must succeed for `ci / gate` to pass (diagrams actionlint zizmor codeql
+          Space-separated jobs that must succeed for `ci / gate` to pass (diagrams actionlint zizmor gitleaks codeql
           dependency-review test tests). Empty means every job the caller turned on.
         type: string
         default: ''
@@ -212,6 +223,102 @@ jobs:
       - name: D2 diagrams
         if: ${{ !cancelled() && inputs.d2 && steps.diagrams.outputs.lint == 'true' }}
         uses: AardeYamz/infra-workflows/d2-lint@5fd26095ad2ee2a5c6cc333e3ba85ffdb8da130f # 5fd2609 (initial import)
+
+  # Secret scan. Only the commits this run adds: on a pull request base..merge (the PR's own commits), on a push
+  # before..after (or, for a new branch or a force push, what the default branch lacks), else the whole history.
+  # The binary is the pinned release, checked against its published SHA-256.
+  gitleaks:
+    if: inputs.gitleaks == 'true' || (inputs.gitleaks == 'auto' && github.event.repository.visibility == 'public')
+    runs-on: ${{ inputs.runs-on || vars.RUNNER || 'ubuntu-26.04' }}
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Install gitleaks
+        shell: bash
+        env:
+          VERSION: 8.30.1
+          SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb # gitleaks_8.30.1_linux_x64.tar.gz
+        run: |
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/gitleaks.tar.gz" \
+            "https://github.com/gitleaks/gitleaks/releases/download/v$VERSION/gitleaks_${VERSION}_linux_x64.tar.gz"
+          echo "$SHA256  $RUNNER_TEMP/gitleaks.tar.gz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/gitleaks.tar.gz" -C "$RUNNER_TEMP" gitleaks
+          "$RUNNER_TEMP/gitleaks" version
+
+      - name: Which commits to scan
+        id: range
+        shell: bash
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.sha }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          has() { [[ $1 =~ [1-9a-f] ]] && git cat-file -e "$1^{commit}" 2>/dev/null; }
+          range=
+          case "$EVENT" in
+            pull_request|pull_request_target)
+              if has "$BASE"; then range="$BASE..HEAD"; fi ;;
+            push)
+              if has "$BEFORE"; then range="$BEFORE..$AFTER"
+              elif [ -n "$DEFAULT_BRANCH" ] && has "origin/$DEFAULT_BRANCH"; then range="origin/$DEFAULT_BRANCH..$AFTER"; fi ;;
+          esac
+          if [ -n "$range" ]; then echo "Scanning $range ($(git rev-list --count "$range") commits)."; else echo "Scanning the whole history."; fi
+          echo "log-opts=$range" >> "$GITHUB_OUTPUT"
+
+      - name: Scan for secrets
+        shell: bash
+        env:
+          LOG_OPTS: ${{ steps.range.outputs.log-opts }}
+        run: |
+          config=.gitleaks.toml
+          if [ ! -f "$config" ]; then
+            config=$RUNNER_TEMP/gitleaks.toml
+            # gitleaks' own rules, minus the patterns these repos are known to trip without holding a secret.
+            cat > "$config" <<'TOML'
+          [extend]
+          useDefault = true
+
+          [[allowlists]]
+          description = "File pins and SRI hashes (theme.json, versions.json, integrity attributes), file headers, curl -u with a variable"
+          regexTarget = "line"
+          regexes = [
+            '''\.(css|js|mjs|json)["']?\s*[:=]\s*["']?[0-9a-f]{64}\b''',
+            '''sha(256|384|512)-[A-Za-z0-9+/]{43,}={0,2}''',
+            '''/\* [\w.-]+\.css: ''',
+            '''curl\b.*\s-u\s+["']?\$\{?[A-Za-z_][A-Za-z0-9_]*\}?:''',
+          ]
+          TOML
+          fi
+          args=(git . --redact --no-banner --exit-code 1 --config "$config"
+                --report-format json --report-path "$RUNNER_TEMP/gitleaks.json")
+          [ -z "$LOG_OPTS" ] || args+=(--log-opts "$LOG_OPTS")
+          status=0
+          "$RUNNER_TEMP/gitleaks" "${args[@]}" || status=$?
+          # Annotations and a summary table: rule, file, line and commit only (values are redacted anyway).
+          if [ -s "$RUNNER_TEMP/gitleaks.json" ]; then
+            python3 -I - "$RUNNER_TEMP/gitleaks.json" <<'PY'
+          import json, os, sys
+          found = json.load(open(sys.argv[1]))
+          for f in found:
+              print(f"::error file={f['File']},line={f['StartLine']}::gitleaks {f['RuleID']} in commit {f['Commit'][:12]}"
+                    f" (fingerprint {f['Fingerprint']})")
+          if found:
+              rows = "".join(f"| {f['RuleID']} | `{f['File']}` | {f['StartLine']} | {f['Commit'][:12]} |\n" for f in found)
+              with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as out:
+                  out.write(f"### gitleaks: {len(found)} possible secret(s)\n\nRotate any real secret first: removing the commit"
+                            " does not unpublish it. For a false positive, add its fingerprint to `.gitleaksignore`.\n\n"
+                            "| Rule | File | Line | Commit |\n|---|---|---|---|\n" + rows)
+          PY
+          fi
+          exit "$status"
 
   codeql:
     if: inputs.codeql
@@ -392,7 +499,7 @@ jobs:
   # job succeeded, so an unfinished or failed job can never be merged past.
   gate:
     if: always()
-    needs: [lint, codeql, dependency-review, changes, test, tests]
+    needs: [lint, gitleaks, codeql, dependency-review, changes, test, tests]
     runs-on: ${{ inputs.runs-on || vars.RUNNER || 'ubuntu-26.04' }}
     timeout-minutes: 5
     env:
@@ -403,6 +510,7 @@ jobs:
       ENABLED_DIAGRAMS: ${{ inputs.diagrams }}
       ENABLED_ACTIONLINT: ${{ inputs.workflow-lint }}
       ENABLED_ZIZMOR: ${{ inputs.zizmor }}
+      ENABLED_GITLEAKS: ${{ inputs.gitleaks == 'true' || (inputs.gitleaks == 'auto' && github.event.repository.visibility == 'public') }}
       ENABLED_CODEQL: ${{ inputs.codeql }}
       ENABLED_DEPENDENCY_REVIEW: ${{ inputs.dependency-review }}
       ENABLED_TEST: ${{ inputs.test != '' }}
@@ -410,6 +518,7 @@ jobs:
       RESULT_DIAGRAMS: ${{ needs.lint.result }}
       RESULT_ACTIONLINT: ${{ needs.lint.result }}
       RESULT_ZIZMOR: ${{ needs.lint.result }}
+      RESULT_GITLEAKS: ${{ needs.gitleaks.result }}
       RESULT_CODEQL: ${{ needs.codeql.result }}
       RESULT_DEPENDENCY_REVIEW: ${{ needs.dependency-review.result }}
       RESULT_CHANGES: ${{ needs.changes.result }}
@@ -422,11 +531,11 @@ jobs:
           fail=0
           val() { local n=$1; printf '%s' "${!n}"; }
           # A job that failed or was cancelled always fails the gate, required or not.
-          for j in DIAGRAMS ACTIONLINT ZIZMOR CODEQL DEPENDENCY_REVIEW CHANGES TEST TESTS; do
+          for j in DIAGRAMS ACTIONLINT ZIZMOR GITLEAKS CODEQL DEPENDENCY_REVIEW CHANGES TEST TESTS; do
             r=$(val "RESULT_$j")
             case "$r" in failure|cancelled) echo "::error::$j: $r"; fail=1 ;; esac
           done
-          for j in diagrams actionlint zizmor codeql dependency-review test tests; do
+          for j in diagrams actionlint zizmor gitleaks codeql dependency-review test tests; do
             up=$(printf '%s' "$j" | tr 'a-z-' 'A-Z_')
             enabled=$(val "ENABLED_$up")
             result=$(val "RESULT_$up")
