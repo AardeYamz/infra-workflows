@@ -50,8 +50,8 @@ name: CI
 # merge, and `dependency-review` outside a PR. `diagrams`, `actionlint` and `zizmor` all stand for the `lint` job.
 #
 # Secrets: `gitleaks` scans the commits a run adds (a PR's commits; a push's new commits; the whole history on a manual or
-# scheduled run) and fails on any finding, which fails `ci / gate`. It is on by default in public repos (`gitleaks: auto`);
-# `true` turns it on in a private repo too, `false` turns it off. Values are redacted in the log. A repo's own `.gitleaks.toml`
+# scheduled run) and fails on any finding, which fails `ci / gate`. It is on by default in every repo (`gitleaks: true`);
+# `auto` limits it to public repos, `false` turns it off. Values are redacted in the log. A repo's own `.gitleaks.toml`
 # replaces the built-in config (start it with `[extend]` `useDefault = true`), and `.gitleaksignore` lists accepted findings
 # by fingerprint.
 on:
@@ -79,9 +79,10 @@ on:
         default: true
       gitleaks:
         description: >-
-          Scan the new commits for secrets with gitleaks and fail on a finding: auto (public repos only), true or false.
+          Scan the new commits for secrets with gitleaks and fail on a finding: true (every repo), auto (public repos only) or
+          false.
         type: string
-        default: auto
+        default: 'true'
       codeql:
         description: Run CodeQL. Needs code scanning (public repos, or paid private).
         type: boolean
