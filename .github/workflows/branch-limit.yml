@@ -1,0 +1,73 @@
+name: Branch limit
+
+# Keeps a repo at or under `max-branches`. GitHub cannot refuse the push itself, so a branch that takes the repo over the
+# limit is deleted right after it is created, and one issue reminds the owner to delete merged branches. The issue records
+# the deleted branch's commit, so it can be restored. Branches that already exist are never deleted.
+#
+# Call it from a workflow on the default branch:
+#   on: create
+#   jobs:
+#     branch-limit:
+#       if: github.event.ref_type == 'branch'
+#       permissions:
+#         contents: write
+#         issues: write
+#       uses: AardeYamz/infra-workflows/.github/workflows/branch-limit.yml@<sha> # <tag>
+on:
+  workflow_call:
+    inputs:
+      max-branches:
+        description: Most branches the repo may have, the default branch included.
+        type: number
+        default: 40
+      runs-on:
+        description: Runner label. Empty means the caller's vars.RUNNER, else ubuntu-26.04.
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  enforce:
+    if: github.event_name == 'create' && github.event.ref_type == 'branch'
+    runs-on: ${{ inputs.runs-on || vars.RUNNER || 'ubuntu-26.04' }}
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      issues: write
+    steps:
+      - name: Delete a branch over the limit and remind
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ github.event.ref }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          MAX: ${{ inputs.max-branches }}
+        run: |
+          set -euo pipefail
+          names=$(gh api --paginate "repos/$GITHUB_REPOSITORY/branches?per_page=100" --jq '.[].name')
+          count=$(grep -c . <<<"$names")
+          if [ "$count" -le "$MAX" ] || [ "$BRANCH" = "$DEFAULT_BRANCH" ] || ! grep -qxF -- "$BRANCH" <<<"$names"; then
+            echo "$count branches (limit $MAX): nothing to do."
+            exit 0
+          fi
+          encoded=$(python3 -c 'import os, urllib.parse; print(urllib.parse.quote(os.environ["BRANCH"]))')
+          sha=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/$encoded" --jq .object.sha)
+          title='Branch limit reached: delete merged branches'
+          # Branch names go in code spans, so that one containing "@" mentions nobody.
+          body=$(printf '%s\n' \
+            "\`$BRANCH\` took this repo to $count branches (limit $MAX), so it was deleted." \
+            "" \
+            "- Commit: $sha" \
+            "- Restore, after deleting merged branches: \`git push origin $sha:refs/heads/$BRANCH\`")
+          # The reminder comes first: if it cannot be written, the branch and its commit stay.
+          issue=$(gh issue list --state open --search "in:title \"$title\"" --json number,title \
+            --jq "map(select(.title == \"$title\")) | .[0].number // empty" -R "$GITHUB_REPOSITORY")
+          if [ -n "$issue" ]; then
+            gh issue comment "$issue" --body "$body" -R "$GITHUB_REPOSITORY"
+          else
+            gh issue create --title "$title" --body "$body" -R "$GITHUB_REPOSITORY"
+          fi
+          gh api -X DELETE "repos/$GITHUB_REPOSITORY/git/refs/heads/$encoded"
+          echo "::error::$BRANCH deleted: over the $MAX branch limit. Delete merged branches."
+          exit 1
