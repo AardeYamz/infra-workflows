@@ -1,0 +1,152 @@
+name: Container image scan
+
+# Scans container images with Trivy for vulnerabilities that have a fix (HIGH and CRITICAL), straight from their
+# registries (no Docker needed), and reports in one issue: opened (and assigned to the repo owner) while any image has a
+# fixable CRITICAL vulnerability, its body rewritten on later runs, closed by the first run with none. Every run writes
+# the full table to the step summary. Only updating or pinning an image fixes these, so the job fails only when the
+# scan itself fails. The binary is the pinned Trivy release, checked against its published SHA-256.
+#
+# Images come from `images` (space or newline separated) and from the `image:` lines of the files in `image-files`
+# (git pathspecs), e.g. compose files and Ansible roles.
+#
+# Caller:
+#   on:
+#     schedule:
+#       - cron: '23 7 * * 1'
+#         timezone: America/New_York
+#     workflow_dispatch:
+#   jobs:
+#     images:
+#       permissions:
+#         contents: read
+#         issues: write
+#       uses: AardeYamz/infra-workflows/.github/workflows/trivy-images.yml@<sha> # <tag>
+#       with:
+#         image-files: "files/stacks roles"
+on:
+  workflow_call:
+    inputs:
+      images:
+        description: Images to scan, space or newline separated.
+        type: string
+        default: ''
+      image-files:
+        description: Space-separated git pathspecs whose `image:` lines name more images to scan.
+        type: string
+        default: ''
+      runs-on:
+        description: Runner label. Empty means the caller's vars.RUNNER, else ubuntu-26.04.
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  scan:
+    name: Scan images
+    runs-on: ${{ inputs.runs-on || vars.RUNNER || 'ubuntu-26.04' }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      issues: write # the report issue
+    concurrency:
+      group: trivy-images
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # v0.76.2, not the newest: a release gets a week before it is pinned (the Dependabot cooldown), and Trivy's release
+      # channel was compromised once in 2026.
+      - name: Install Trivy
+        shell: bash
+        env:
+          VERSION: 0.76.2
+          SHA256: bc0fc726e017b8927a62b2d3531d7a84ee01769daf5c99ed866dced54089fdbf # trivy_0.76.2_Linux-64bit.tar.gz
+        run: |
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/trivy.tar.gz" \
+            "https://github.com/aquasecurity/trivy/releases/download/v$VERSION/trivy_${VERSION}_Linux-64bit.tar.gz"
+          echo "$SHA256  $RUNNER_TEMP/trivy.tar.gz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/trivy.tar.gz" -C "$RUNNER_TEMP" trivy
+          "$RUNNER_TEMP/trivy" --version
+
+      - name: Scan
+        shell: bash
+        env:
+          IMAGES: ${{ inputs.images }}
+          IMAGE_FILES: ${{ inputs.image-files }}
+        run: |
+          # shellcheck disable=SC2086  # IMAGES is split on purpose
+          list=$(
+            { printf '%s\n' $IMAGES
+              if [ -n "$IMAGE_FILES" ]; then
+                # shellcheck disable=SC2086  # pathspecs, split on purpose
+                git grep -hoE '^[[:space:]-]*image:[[:space:]]*[^[:space:]#]+' -- $IMAGE_FILES | sed -E 's/.*image:[[:space:]]*//; s/["'\'']//g'
+              fi
+            } | grep -v '{{' | grep . | sort -u) || true
+          [ -n "$list" ] || { echo "::error::No images to scan: set images or image-files."; exit 1; }
+          echo "$list" > "$RUNNER_TEMP/images.txt"
+          mkdir -p "$RUNNER_TEMP/reports"
+          fail=0; n=0
+          while read -r image; do
+            n=$((n + 1))
+            echo "::group::$image"
+            if ! "$RUNNER_TEMP/trivy" image --image-src remote --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed \
+                 --quiet --format json --output "$RUNNER_TEMP/reports/$n.json" "$image"; then
+              echo "::error::Trivy could not scan $image"; fail=1
+            fi
+            printf '%s\n' "$image" > "$RUNNER_TEMP/reports/$n.name"
+            echo "::endgroup::"
+          done < "$RUNNER_TEMP/images.txt"
+          exit "$fail"
+
+      - name: Report in an issue
+        if: ${{ !cancelled() && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          OWNER: ${{ github.repository_owner }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          python3 -I - "$RUNNER_TEMP/reports" "$RUNNER_TEMP/report.md" <<'PY'
+          import glob, json, os, sys
+          rows, criticals = [], 0
+          for path in sorted(glob.glob(os.path.join(sys.argv[1], "*.json")), key=lambda p: int(os.path.basename(p)[:-5])):
+              name = open(path[:-5] + ".name").read().strip()
+              data = json.load(open(path))
+              vulns = [v for r in data.get("Results") or [] for v in r.get("Vulnerabilities") or []]
+              crit = sorted({f"{v['PkgName']} {v['VulnerabilityID']}" for v in vulns if v["Severity"] == "CRITICAL"})
+              high = len({v["VulnerabilityID"] for v in vulns if v["Severity"] == "HIGH"})
+              built = (data.get("Metadata", {}).get("ImageConfig", {}).get("created") or "")[:10]
+              criticals += len(crit)
+              rows.append(f"| `{name}` | {built} | {len(crit)} | {high} | {', '.join(crit[:5])}{' …' if len(crit) > 5 else ''} |")
+          table = ["| Image | Built | Critical | High | Critical vulnerabilities |", "|---|---|---|---|---|", *rows]
+          with open(sys.argv[2], "w") as f:
+              f.write(f"{criticals}\n" + "\n".join(table) + "\n")
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as f:
+              f.write("### Fixable HIGH and CRITICAL vulnerabilities\n\n" + "\n".join(table) + "\n")
+          PY
+          criticals=$(head -1 "$RUNNER_TEMP/report.md")
+          title="Container images: fixable critical vulnerabilities"
+          number=$(gh issue list --state open --author 'app/github-actions' --limit 200 --json number,title \
+            --jq "[.[] | select(.title == \"$title\") | .number] | first // empty")
+          if [ "$criticals" = 0 ]; then
+            echo "No fixable critical vulnerabilities."
+            if [ -n "$number" ]; then gh issue close "$number" --comment "A later scan found none: $RUN_URL"; fi
+            exit 0
+          fi
+          body="$RUNNER_TEMP/issue.md"
+          {
+            echo "Trivy found $criticals fixable critical vulnerabilit$([ "$criticals" = 1 ] && echo y || echo ies) in the images this repo runs ([run]($RUN_URL))."
+            echo
+            echo "Update the image (or move its pin to a newer version) and redeploy; an image on \`:latest\` needs a pull and a restart."
+            echo "Counts are of vulnerabilities that already have a fixed version."
+            echo
+            tail -n +2 "$RUNNER_TEMP/report.md"
+          } > "$body"
+          if [ -n "$number" ]; then gh issue edit "$number" --body-file "$body"
+          else gh issue create --title "$title" --body-file "$body" --assignee "$OWNER"; fi
+          echo "::warning::$criticals fixable critical vulnerabilities; see the issue \"$title\"."
