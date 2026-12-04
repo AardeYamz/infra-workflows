@@ -77,7 +77,7 @@ jobs:
             | awk '!seen[$0]++' | grep -vxF -- "$DEFAULT_BRANCH" | grep -xF -f <(printf '%s\n' "$names") || true)
           # Branch names go in code spans, so that one containing "@" mentions nobody.
           if [ -n "$done_branches" ]; then
-            list=$(sed 's/.*/- `&`/' <<<"$done_branches")
+            list=$(while read -r b; do printf -- '- `%s`\n' "$b"; done <<<"$done_branches")
             del=$(printf '%s ' $done_branches | head -c 3000)
             how=$(printf '%s\n' "Their PRs are merged or closed:" "" "$list" "" "Delete them with:" "" '```' "git push origin --delete $del" '```')
           else
