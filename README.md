@@ -47,6 +47,7 @@ mermaid-lint/       composite action: action.yml + lint.mjs, fixtures in test/
 d2-lint/            same, for D2
 deploy-cloudflare/  composite action: preview-deploy.yml's Cloudflare deploy (installs infra-cf-worker when access-gated)
 deploy-vercel/      same, for Vercel
+theme-fetch/        theme.js: fetches and bumps a repo's pinned yl-theme files (one file, no dependencies)
 broker-token/       composite action: an App token from a token broker, else the fallback token
 pr-sync/            composite action: repos.py sync-prs for the calling repo, with a given token
 scripts/            apply-repo-settings.sh, plus the local DevOps scripts (git/, github/, github-desktop/, shared common/)
