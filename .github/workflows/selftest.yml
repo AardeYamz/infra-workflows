@@ -27,6 +27,8 @@ jobs:
       - uses: ./d2-lint
       - name: Script tests
         run: python3 -m unittest discover -s tests -v
+      - name: Theme fetcher tests
+        run: node --test theme-fetch/theme.test.js
       - name: Each linter fails on a broken diagram
         shell: bash
         run: |
