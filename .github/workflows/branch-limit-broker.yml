@@ -1,0 +1,72 @@
+name: Branch limit comment (broker)
+
+# Comments branch-limit.yml's result on the PR as the AardeYamz automation App: how many branches over the limit the repo is
+# and which to delete, or that it is back under. It runs from the caller's `workflow_run` trigger after its Branch limit check,
+# so main's copy decides and the PR's own run never gets a write token. Comments on Dependabot PRs too.
+#
+# Token: grant `pr-comment` from the token broker (AardeYamz/infra-token-broker: Pull requests write on this repo, from this
+# file on main only). Without one it comments as github-actions[bot] with GITHUB_TOKEN.
+#
+# Caller, next to the Branch limit caller (which sets `comment: false`):
+#   name: Branch limit comment
+#   on: # zizmor: ignore[dangerous-triggers]
+#     workflow_run:
+#       workflows: [Branch limit]
+#       types: [completed]
+#   permissions: {}
+#   jobs:
+#     comment:
+#       if: github.event.workflow_run.event == 'pull_request'
+#       permissions:
+#         contents: read
+#         pull-requests: write   # comments, when the broker gives no token
+#         id-token: write        # proves to the broker which repo and workflow this is
+#       uses: AardeYamz/infra-workflows/.github/workflows/branch-limit-broker.yml@<sha> # <tag>
+#       with:
+#         broker-url: ${{ vars.BROKER_URL }}
+on:
+  workflow_call:
+    inputs:
+      broker-url:
+        description: The broker's token address. Empty comments with GITHUB_TOKEN.
+        type: string
+        default: ''
+      max-branches:
+        description: The same limit as the Branch limit check.
+        type: number
+        default: 40
+      runs-on:
+        description: Runner label. Empty means the caller's vars.RUNNER, else ubuntu-26.04.
+        type: string
+        default: ''
+
+permissions: {}
+
+jobs:
+  comment:
+    # Same-repo PRs only: a fork's run lists no PR here, and its branches are not this repo's.
+    if: >-
+      github.event_name == 'workflow_run' && github.event.workflow_run.event == 'pull_request'
+      && github.event.workflow_run.head_repository.full_name == github.repository
+      && github.event.workflow_run.pull_requests[0].number
+    runs-on: ${{ inputs.runs-on || vars.RUNNER || 'ubuntu-26.04' }}
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: write
+      id-token: write
+    steps:
+      # `$/` is this repo at the commit of this file, not the caller's checkout.
+      - id: broker
+        uses: $/broker-token
+        with:
+          url: ${{ inputs.broker-url }}
+          grant: pr-comment
+          fallback-token: ${{ github.token }}
+
+      - uses: $/branch-limit
+        with:
+          max-branches: ${{ inputs.max-branches }}
+          pr-number: ${{ github.event.workflow_run.pull_requests[0].number }}
+          token: ${{ steps.broker.outputs.token }}
+          fail: 'false'
