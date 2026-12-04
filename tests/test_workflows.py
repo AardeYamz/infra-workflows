@@ -480,7 +480,7 @@ class GateTest(StepTest):
     """ci.yml's gate fails when an enabled gitleaks job did not succeed."""
 
     workflow = "ci.yml"
-    JOBS = ("DIAGRAMS", "ACTIONLINT", "ZIZMOR", "GITLEAKS", "CODEQL", "DEPENDENCY_REVIEW", "TEST", "TESTS")
+    JOBS = ("DIAGRAMS", "ACTIONLINT", "ZIZMOR", "GITLEAKS", "OSV_SCANNER", "CODEQL", "DEPENDENCY_REVIEW", "TEST", "TESTS")
 
     def gate(self, gitleaks_enabled, gitleaks_result):
         env = {f"ENABLED_{j}": "false" for j in self.JOBS}
@@ -499,3 +499,11 @@ class GateTest(StepTest):
 
     def test_off_in_private_repos_by_default(self):
         self.assertEqual(self.gate("false", "skipped"), 0)
+
+    def test_an_added_vulnerability_blocks(self):
+        env = {f"ENABLED_{j}": "false" for j in self.JOBS}
+        env.update({f"RESULT_{j}": "skipped" for j in self.JOBS}, RESULT_CHANGES="skipped", REQUIRED="", EVENT="pull_request",
+                   CODE="", PIN_ONLY="", ENABLED_OSV_SCANNER="true", RESULT_OSV_SCANNER="failure")
+        self.assertEqual(self.run_step("Every required job succeeded", **env).returncode, 1)
+        env["RESULT_OSV_SCANNER"] = "success"
+        self.assertEqual(self.run_step("Every required job succeeded", **env).returncode, 0)

@@ -45,7 +45,7 @@ name: CI
 # Gate: the last job, `ci / gate`, waits for every other job and fails unless every required one succeeded, so a repo can
 # require the single check `ci / gate` and never merge with a job unfinished, failed, cancelled or silently skipped.
 # By default every job the caller turned on is required. Narrow it per repo with `required`, a space-separated list of job
-# names (diagrams actionlint zizmor gitleaks codeql dependency-review test tests), e.g. `required: diagrams actionlint test`. A required job
+# names (diagrams actionlint zizmor gitleaks osv-scanner codeql dependency-review test tests), e.g. `required: diagrams actionlint test`. A required job
 # must succeed; the only skips that count as passed are `test` and `tests` on a docs-only PR, lint and tests on a pins-only
 # merge, and `dependency-review` outside a PR. `diagrams`, `actionlint` and `zizmor` all stand for the `lint` job.
 #
@@ -54,6 +54,11 @@ name: CI
 # `true` turns it on in a private repo too, `false` turns it off. Values are redacted in the log. A repo's own `.gitleaks.toml`
 # replaces the built-in config (start it with `[extend]` `useDefault = true`), and `.gitleaksignore` lists accepted findings
 # by fingerprint.
+#
+# Dependencies: `osv-scanner` (on by default) checks every lockfile and manifest it recognises (npm, pip, Cargo, Go, ...)
+# against osv.dev. On a pull request it fails only on vulnerabilities the PR adds (head compared with base), so a known,
+# unfixed one does not block unrelated work; on a push or a manual run it reports every known one without failing. A repo's
+# `osv-scanner.toml` can ignore an advisory with a reason and an expiry.
 on:
   workflow_call:
     inputs:
@@ -82,6 +87,11 @@ on:
           Scan the new commits for secrets with gitleaks and fail on a finding: auto (public repos only), true or false.
         type: string
         default: auto
+      osv-scanner:
+        description: >-
+          Check dependencies against osv.dev: fail a pull request that adds a vulnerability, report the rest.
+        type: boolean
+        default: true
       codeql:
         description: Run CodeQL. Needs code scanning (public repos, or paid private).
         type: boolean
@@ -127,8 +137,8 @@ on:
         default: ':(glob)**/*.md :(glob)docs/** LICENSE .gitignore'
       required:
         description: >-
-          Space-separated jobs that must succeed for `ci / gate` to pass (diagrams actionlint zizmor gitleaks codeql
-          dependency-review test tests). Empty means every job the caller turned on.
+          Space-separated jobs that must succeed for `ci / gate` to pass (diagrams actionlint zizmor gitleaks osv-scanner
+          codeql dependency-review test tests). Empty means every job the caller turned on.
         type: string
         default: ''
       timeout-minutes:
@@ -320,6 +330,91 @@ jobs:
           fi
           exit "$status"
 
+  # Dependency vulnerabilities from osv.dev, for every ecosystem osv-scanner reads. A pull request fails only on what it
+  # adds; anything else is reported in the step summary. The binary is the pinned release, checked against its SHA-256.
+  osv-scanner:
+    if: inputs.osv-scanner
+    runs-on: ${{ inputs.runs-on || vars.RUNNER || 'ubuntu-26.04' }}
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Install osv-scanner
+        shell: bash
+        env:
+          VERSION: 2.7.1
+          SHA256: fb7dab19a8bd9bbe5c3189f09d4b7ee1820c9553a23bac202648a56efd2f6ee8 # osv-scanner_linux_amd64
+        run: |
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/osv-scanner" \
+            "https://github.com/google/osv-scanner/releases/download/v$VERSION/osv-scanner_linux_amd64"
+          echo "$SHA256  $RUNNER_TEMP/osv-scanner" | sha256sum -c -
+          chmod +x "$RUNNER_TEMP/osv-scanner"
+          "$RUNNER_TEMP/osv-scanner" --version
+
+      - name: Check dependencies
+        shell: bash
+        env:
+          BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || '' }}
+        run: |
+          # Exit codes: 0 nothing found, 1 vulnerabilities found, 128 no lockfile or manifest to scan; anything else is an error.
+          scan() {
+            local status=0
+            "$RUNNER_TEMP/osv-scanner" scan source -r "$1" --format json --output-file "$2" >/dev/null || status=$?
+            case "$status" in
+              0|1) ;;
+              128) echo '{"results": []}' > "$2" ;;
+              *) echo "::error::osv-scanner failed on $1 (exit $status)"; exit "$status" ;;
+            esac
+          }
+          scan . "$RUNNER_TEMP/head.json"
+          base_json=
+          if [[ $BASE =~ ^[0-9a-f]{40}$ ]] && git cat-file -e "$BASE^{commit}" 2>/dev/null; then
+            git worktree add -q --detach "$RUNNER_TEMP/base" "$BASE"
+            scan "$RUNNER_TEMP/base" "$RUNNER_TEMP/base.json"
+            base_json=$RUNNER_TEMP/base.json
+          fi
+          python3 -I - "$RUNNER_TEMP/head.json" "$base_json" <<'PY'
+          import json, os, sys
+
+          def found(path, root):
+              out = {}
+              for result in json.load(open(path)).get("results", []):
+                  source = os.path.relpath(result["source"]["path"], root)
+                  for p in result.get("packages", []):
+                      pkg = p["package"]
+                      for v in p.get("vulnerabilities", []):
+                          key = (source, pkg.get("ecosystem", ""), pkg["name"], v["id"])
+                          out[key] = (pkg.get("version", ""), (v.get("summary") or "").replace("|", "/")[:100])
+              return out
+
+          head = found(sys.argv[1], os.getcwd())
+          base = found(sys.argv[2], os.path.join(os.environ["RUNNER_TEMP"], "base")) if sys.argv[2] else None
+          added = sorted(k for k in head if base is not None and k not in base)
+          lines = [f"### osv-scanner: {len(head)} known vulnerabilit{'y' if len(head) == 1 else 'ies'}"
+                   + (f", {len(added)} added by this pull request" if base is not None else ""), ""]
+          if head:
+              lines += ["| Advisory | Package | Version | Ecosystem | File | Summary | New |", "|---|---|---|---|---|---|---|"]
+              for k in sorted(head):
+                  source, eco, name, vid = k
+                  version, summary = head[k]
+                  lines.append(f"| [{vid}](https://osv.dev/vulnerability/{vid}) | {name} | {version} | {eco} | `{source}` | {summary}"
+                               f" | {'yes' if k in added else ''} |")
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as f:
+              f.write("\n".join(lines) + "\n")
+          for k in sorted(head):
+              level = "error" if k in added else "warning"
+              print(f"::{level} file={k[0]}::{k[3]} in {k[2]} {head[k][0]} ({k[1]})")
+          if added:
+              print(f"{len(added)} vulnerabilit{'y' if len(added) == 1 else 'ies'} added: update or drop the dependency, or ignore the"
+                    " advisory with a reason in osv-scanner.toml.")
+              sys.exit(1)
+          PY
+
   codeql:
     if: inputs.codeql
     permissions:
@@ -499,7 +594,7 @@ jobs:
   # job succeeded, so an unfinished or failed job can never be merged past.
   gate:
     if: always()
-    needs: [lint, gitleaks, codeql, dependency-review, changes, test, tests]
+    needs: [lint, gitleaks, osv-scanner, codeql, dependency-review, changes, test, tests]
     runs-on: ${{ inputs.runs-on || vars.RUNNER || 'ubuntu-26.04' }}
     timeout-minutes: 5
     env:
@@ -510,6 +605,7 @@ jobs:
       ENABLED_DIAGRAMS: ${{ inputs.diagrams }}
       ENABLED_ACTIONLINT: ${{ inputs.workflow-lint }}
       ENABLED_ZIZMOR: ${{ inputs.zizmor }}
+      ENABLED_OSV_SCANNER: ${{ inputs.osv-scanner }}
       ENABLED_GITLEAKS: ${{ inputs.gitleaks == 'true' || (inputs.gitleaks == 'auto' && github.event.repository.visibility == 'public') }}
       ENABLED_CODEQL: ${{ inputs.codeql }}
       ENABLED_DEPENDENCY_REVIEW: ${{ inputs.dependency-review }}
@@ -519,6 +615,7 @@ jobs:
       RESULT_ACTIONLINT: ${{ needs.lint.result }}
       RESULT_ZIZMOR: ${{ needs.lint.result }}
       RESULT_GITLEAKS: ${{ needs.gitleaks.result }}
+      RESULT_OSV_SCANNER: ${{ needs.osv-scanner.result }}
       RESULT_CODEQL: ${{ needs.codeql.result }}
       RESULT_DEPENDENCY_REVIEW: ${{ needs.dependency-review.result }}
       RESULT_CHANGES: ${{ needs.changes.result }}
@@ -531,11 +628,11 @@ jobs:
           fail=0
           val() { local n=$1; printf '%s' "${!n}"; }
           # A job that failed or was cancelled always fails the gate, required or not.
-          for j in DIAGRAMS ACTIONLINT ZIZMOR GITLEAKS CODEQL DEPENDENCY_REVIEW CHANGES TEST TESTS; do
+          for j in DIAGRAMS ACTIONLINT ZIZMOR GITLEAKS OSV_SCANNER CODEQL DEPENDENCY_REVIEW CHANGES TEST TESTS; do
             r=$(val "RESULT_$j")
             case "$r" in failure|cancelled) echo "::error::$j: $r"; fail=1 ;; esac
           done
-          for j in diagrams actionlint zizmor gitleaks codeql dependency-review test tests; do
+          for j in diagrams actionlint zizmor gitleaks osv-scanner codeql dependency-review test tests; do
             up=$(printf '%s' "$j" | tr 'a-z-' 'A-Z_')
             enabled=$(val "ENABLED_$up")
             result=$(val "RESULT_$up")
