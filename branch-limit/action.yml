@@ -1,0 +1,83 @@
+name: Branch limit
+description: >-
+  Counts the repo's branches against max-branches. Over the limit it can fail, and can comment on the PR how many over and which
+  branches to delete (those whose PRs are merged or closed). One comment per PR, updated each run. Deletes nothing.
+
+inputs:
+  max-branches:
+    description: Most branches the repo may have, the default branch included.
+    default: '40'
+  pr-number:
+    description: The PR to comment on. Empty comments nowhere.
+    default: ''
+  token:
+    description: Reads branches and PRs; with comment, writes PR comments.
+    required: true
+  comment:
+    description: "'true' to comment on the PR."
+    default: 'true'
+  fail:
+    description: "'true' to fail when over the limit."
+    default: 'true'
+
+runs:
+  using: composite
+  steps:
+    - name: Count branches
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.token }}
+        PR_NUMBER: ${{ inputs.pr-number }}
+        DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        MAX: ${{ inputs.max-branches }}
+        COMMENT: ${{ inputs.comment }}
+        FAIL: ${{ inputs.fail }}
+      run: |
+        set -euo pipefail
+        names=$(gh api --paginate "repos/$GITHUB_REPOSITORY/branches?per_page=100" --jq '.[].name')
+        count=$(grep -c . <<<"$names" || true)
+        over=$(( count - MAX ))
+        marker='<!-- branch-limit -->'
+        [ "$COMMENT" = true ] && [ -n "$PR_NUMBER" ] || COMMENT=false
+        seen=''
+        if [ "$COMMENT" = true ]; then
+          # A bot's earlier comment: the App's, or GITHUB_TOKEN's when the broker gave no token.
+          seen=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/comments" \
+            --jq ".[] | select(.user.type == \"Bot\" and (.body | startswith(\"$marker\"))) | .id" | tail -n1)
+        fi
+        comment() {
+          [ "$COMMENT" = true ] || return 0
+          if [ -n "$seen" ] && gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$seen" -f body="$1" --silent; then
+            return 0
+          fi
+          gh api "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/comments" -f body="$1" --silent
+        }
+        if [ "$over" -le 0 ]; then
+          echo "$count branches (limit $MAX)."
+          if [ -n "$seen" ]; then
+            comment "$(printf '%s\n' "$marker" "✅ **Branch limit:** $count of $MAX branches. Thanks for cleaning up.")" \
+              || echo "::warning::Could not update the comment."
+          fi
+          exit 0
+        fi
+        # Branches of this repo's merged or closed PRs that still exist, newest PR first, never the default branch.
+        done_branches=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls?state=closed&per_page=100" \
+          --jq ".[] | select(.head.repo.full_name == \"$GITHUB_REPOSITORY\") | .head.ref" \
+          | awk '!seen[$0]++' | grep -vxF -- "$DEFAULT_BRANCH" | grep -xF -f <(printf '%s\n' "$names") || true)
+        # Branch names go in code spans, so that one containing "@" mentions nobody.
+        if [ -n "$done_branches" ]; then
+          list=$(while read -r b; do printf -- '- `%s`\n' "$b"; done <<<"$done_branches")
+          del=$(tr '\n' ' ' <<<"$done_branches" | head -c 3000)
+          how=$(printf '%s\n' "Their PRs are merged or closed:" "" "$list" "" "Delete them with:" "" '```' "git push origin --delete $del" '```')
+        else
+          how="No branch has a merged or closed PR. Delete branches whose work is finished: \`git push origin --delete <branch>\`."
+        fi
+        body=$(printf '%s\n' "$marker" \
+          "❌ **Branch limit:** this repo has $count branches, **$over over** the limit of $MAX. Delete at least $over, then re-run the check." \
+          "" "$how")
+        comment "$body" || echo "::warning::Could not comment on the PR (does the job grant pull-requests: write?)."
+        if [ "$FAIL" = true ]; then
+          echo "::error::$count branches, $over over the limit of $MAX. Delete merged branches, then re-run."
+          exit 1
+        fi
+        echo "::warning::$count branches, $over over the limit of $MAX."
