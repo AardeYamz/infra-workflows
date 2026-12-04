@@ -13,7 +13,7 @@ name: Branch limit
 #         pull-requests: write
 #       uses: AardeYamz/infra-workflows/.github/workflows/branch-limit.yml@<sha> # <tag>
 # Then require the check `branch-limit / Branch limit` on the default branch (a ruleset's required status checks).
-# Dependabot PRs get a read-only token: the check still fails, without the comment.
+# Dependabot PRs get the comment too: the caller's `permissions:` block gives their run a write token. Keep it on this job only.
 on:
   workflow_call:
     inputs:
@@ -86,6 +86,6 @@ jobs:
           body=$(printf '%s\n' "$marker" \
             "❌ **Branch limit:** this repo has $count branches, **$over over** the limit of $MAX. Delete at least $over, then re-run this check." \
             "" "$how")
-          comment "$body" || echo "::warning::Could not comment on the PR (a Dependabot PR's token is read-only)."
+          comment "$body" || echo "::warning::Could not comment on the PR (does the calling job grant pull-requests: write?)."
           echo "::error::$count branches, $over over the limit of $MAX. Delete merged branches, then re-run."
           exit 1
