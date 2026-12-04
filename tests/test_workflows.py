@@ -440,3 +440,62 @@ class VercelDeployTest(StepTest):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class GitleaksRangeTest(StepTest):
+    """ci.yml's gitleaks job scans only the commits a run adds, and the whole history when it cannot tell which."""
+
+    workflow = "ci.yml"
+
+    def setUp(self):
+        self.repo = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.repo)
+        git = lambda *a: subprocess.run(["git", "-C", self.repo, "-c", "user.name=t", "-c", "user.email=t@t", *a],
+                                        check=True, capture_output=True, text=True).stdout.strip()
+        git("init", "-q", "-b", "main")
+        git("commit", "-q", "--allow-empty", "-m", "base")
+        self.base = git("rev-parse", "HEAD")
+        git("commit", "-q", "--allow-empty", "-m", "new")
+        self.head = git("rev-parse", "HEAD")
+
+    def range_for(self, event, base="", before=""):
+        script = f"cd {self.repo}\n" + textwrap.dedent(step(self.workflow, "Which commits to scan").split("        run: |\n", 1)[1])
+        r = self.run_script(script, EVENT=event, BASE=base, BEFORE=before, AFTER=self.head, DEFAULT_BRANCH="main")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return r.outputs
+
+    def test_a_pull_request_scans_its_own_commits(self):
+        self.assertEqual(self.range_for("pull_request", base=self.base), [f"log-opts={self.base}..HEAD"])
+
+    def test_a_push_scans_the_pushed_commits(self):
+        self.assertEqual(self.range_for("push", before=self.base), [f"log-opts={self.base}..{self.head}"])
+
+    def test_unknown_or_missing_commits_scan_everything(self):
+        for before in ("0" * 40, "deadbeef" * 5, ""):
+            self.assertEqual(self.range_for("push", before=before), ["log-opts="], before)
+        self.assertEqual(self.range_for("workflow_dispatch"), ["log-opts="])
+
+
+class GateTest(StepTest):
+    """ci.yml's gate fails when an enabled gitleaks job did not succeed."""
+
+    workflow = "ci.yml"
+    JOBS = ("DIAGRAMS", "ACTIONLINT", "ZIZMOR", "GITLEAKS", "CODEQL", "DEPENDENCY_REVIEW", "TEST", "TESTS")
+
+    def gate(self, gitleaks_enabled, gitleaks_result):
+        env = {f"ENABLED_{j}": "false" for j in self.JOBS}
+        env.update({f"RESULT_{j}": "skipped" for j in self.JOBS}, RESULT_CHANGES="skipped", REQUIRED="", EVENT="pull_request",
+                   CODE="", PIN_ONLY="", ENABLED_GITLEAKS=gitleaks_enabled, RESULT_GITLEAKS=gitleaks_result)
+        return self.run_step("Every required job succeeded", **env).returncode
+
+    def test_a_finding_blocks(self):
+        self.assertEqual(self.gate("true", "failure"), 1)
+
+    def test_a_skipped_scan_blocks_when_enabled(self):
+        self.assertEqual(self.gate("true", "skipped"), 1)
+
+    def test_a_clean_scan_passes(self):
+        self.assertEqual(self.gate("true", "success"), 0)
+
+    def test_off_in_private_repos_by_default(self):
+        self.assertEqual(self.gate("false", "skipped"), 0)
