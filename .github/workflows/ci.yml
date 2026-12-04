@@ -45,7 +45,7 @@ name: CI
 # Gate: the last job, `ci / gate`, waits for every other job and fails unless every required one succeeded, so a repo can
 # require the single check `ci / gate` and never merge with a job unfinished, failed, cancelled or silently skipped.
 # By default every job the caller turned on is required. Narrow it per repo with `required`, a space-separated list of job
-# names (diagrams actionlint zizmor gitleaks osv-scanner codeql dependency-review test tests), e.g. `required: diagrams actionlint test`. A required job
+# names (diagrams actionlint zizmor gitleaks osv-scanner sast codeql dependency-review test tests), e.g. `required: diagrams actionlint test`. A required job
 # must succeed; the only skips that count as passed are `test` and `tests` on a docs-only PR, lint and tests on a pins-only
 # merge, and `dependency-review` outside a PR. `diagrams`, `actionlint` and `zizmor` all stand for the `lint` job.
 #
@@ -59,6 +59,12 @@ name: CI
 # against osv.dev. On a pull request it fails only on vulnerabilities the PR adds (head compared with base), so a known,
 # unfixed one does not block unrelated work; on a push or a manual run it reports every known one without failing. A repo's
 # `osv-scanner.toml` can ignore an advisory with a reason and an expiry.
+#
+# Code: `sast` (on by default) runs Opengrep with the security rules of semgrep/semgrep-rules (pinned commit) for the
+# languages in `sast-languages`, keeping only findings the rules mark as real vulnerabilities (category security,
+# subcategory vuln, confidence medium or high). On a pull request it fails only on ERROR findings the PR adds
+# (`--baseline-commit`); otherwise it reports. Silence a reviewed false positive with a `nosemgrep: <rule-id>` comment on
+# the line, or skip paths in `.semgrepignore`.
 on:
   workflow_call:
     inputs:
@@ -93,6 +99,14 @@ on:
           Check dependencies against osv.dev: fail a pull request that adds a vulnerability, report the rest.
         type: boolean
         default: true
+      sast:
+        description: Scan the code with Opengrep's security rules; fail a pull request that adds an ERROR finding.
+        type: boolean
+        default: true
+      sast-languages:
+        description: Space-separated rule folders of semgrep/semgrep-rules to run (missing ones are skipped).
+        type: string
+        default: python javascript typescript bash dockerfile rust terraform yaml
       codeql:
         description: Run CodeQL. Needs code scanning (public repos, or paid private).
         type: boolean
@@ -139,7 +153,7 @@ on:
       required:
         description: >-
           Space-separated jobs that must succeed for `ci / gate` to pass (diagrams actionlint zizmor gitleaks osv-scanner
-          codeql dependency-review test tests). Empty means every job the caller turned on.
+          sast codeql dependency-review test tests). Empty means every job the caller turned on.
         type: string
         default: ''
       timeout-minutes:
@@ -416,6 +430,92 @@ jobs:
               sys.exit(1)
           PY
 
+  # Static analysis: Opengrep (the open-source Semgrep fork, pinned binary checked against its SHA-256) with
+  # semgrep/semgrep-rules at a pinned commit. Only vulnerability-grade security findings are kept; a pull request fails on
+  # an ERROR one it adds, anything else is reported.
+  sast:
+    if: inputs.sast
+    runs-on: ${{ inputs.runs-on || vars.RUNNER || 'ubuntu-26.04' }}
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Install Opengrep and the rules
+        shell: bash
+        env:
+          VERSION: 2.1.0
+          SHA256: d6a68a84c01a3d8ee933f60847decf1b4d0fd7791a26833b32b95922baf28974 # opengrep_linux_x86
+          RULES_SHA: a5ad1714f00c9f7fde980cab0ea1d6dc6d414fd2 # semgrep/semgrep-rules, 2026-11-10
+        run: |
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/opengrep" \
+            "https://github.com/opengrep/opengrep/releases/download/v$VERSION/opengrep_linux_x86"
+          echo "$SHA256  $RUNNER_TEMP/opengrep" | sha256sum -c -
+          chmod +x "$RUNNER_TEMP/opengrep"
+          "$RUNNER_TEMP/opengrep" --version
+          git init -q "$RUNNER_TEMP/rules"
+          git -C "$RUNNER_TEMP/rules" fetch -q --depth 1 https://github.com/semgrep/semgrep-rules.git "$RULES_SHA"
+          git -C "$RUNNER_TEMP/rules" checkout -q FETCH_HEAD
+          test "$(git -C "$RUNNER_TEMP/rules" rev-parse HEAD)" = "$RULES_SHA"
+
+      - name: Scan the code
+        shell: bash
+        env:
+          BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || '' }}
+          LANGUAGES: ${{ inputs.sast-languages }}
+        run: |
+          args=(scan --json --quiet -j 2 --exclude node_modules --exclude dist --exclude vendor --exclude '*.min.js'
+                --exclude 'public/v*')
+          for lang in $LANGUAGES; do
+            [ -d "$RUNNER_TEMP/rules/$lang" ] && args+=(--config "$RUNNER_TEMP/rules/$lang")
+          done
+          mode=report
+          if [[ $BASE =~ ^[0-9a-f]{40}$ ]] && git cat-file -e "$BASE^{commit}" 2>/dev/null; then
+            args+=(--baseline-commit "$BASE"); mode=pull-request
+          fi
+          status=0
+          "$RUNNER_TEMP/opengrep" "${args[@]}" . > "$RUNNER_TEMP/sast.json" || status=$?
+          # 0 clean, 1 findings (with --error only); anything else is an engine or usage error.
+          if [ "$status" -gt 1 ]; then echo "::error::opengrep failed (exit $status)"; exit "$status"; fi
+          MODE=$mode python3 -I - "$RUNNER_TEMP/sast.json" <<'PY'
+          import json, os, sys
+
+          # Rules that zizmor already covers better, or that only flag pinned in-repo actions here.
+          SKIP = {"github-actions-mutable-action-tag"}
+          data = json.load(open(sys.argv[1]))
+          kept = []
+          for r in data.get("results", []):
+              m = r.get("extra", {}).get("metadata", {})
+              sub = m.get("subcategory") or []
+              if (m.get("category") == "security" and "vuln" in sub and "audit" not in sub
+                      and str(m.get("confidence", "")).upper() in ("MEDIUM", "HIGH")
+                      and r["check_id"].rsplit(".", 1)[-1] not in SKIP):
+                  kept.append(r)
+          for e in data.get("errors", []):
+              if e.get("level") == "error":
+                  print(f"::warning::opengrep: {str(e.get('message', ''))[:200]}")
+          errors = [r for r in kept if r["extra"].get("severity") == "ERROR"]
+          pr = os.environ["MODE"] == "pull-request"
+          lines = [f"### sast: {len(kept)} finding(s), {len(errors)} ERROR" + (" added by this pull request" if pr else ""), ""]
+          if kept:
+              lines += ["| Severity | Rule | File | Line |", "|---|---|---|---|"]
+              for r in kept:
+                  lines.append(f"| {r['extra'].get('severity')} | {r['check_id'].rsplit('.', 1)[-1]} | `{r['path']}` | {r['start']['line']} |")
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as f:
+              f.write("\n".join(lines) + "\n")
+          for r in kept:
+              level = "error" if pr and r in errors else "warning"
+              msg = " ".join(str(r["extra"].get("message", "")).split())[:300]
+              print(f"::{level} file={r['path']},line={r['start']['line']}::{r['check_id'].rsplit('.', 1)[-1]}: {msg}")
+          if pr and errors:
+              print("Fix it, or mark a reviewed false positive with a `nosemgrep: <rule-id>` comment on the line.")
+              sys.exit(1)
+          PY
+
   codeql:
     if: inputs.codeql
     permissions:
@@ -595,7 +695,7 @@ jobs:
   # job succeeded, so an unfinished or failed job can never be merged past.
   gate:
     if: always()
-    needs: [lint, gitleaks, osv-scanner, codeql, dependency-review, changes, test, tests]
+    needs: [lint, gitleaks, osv-scanner, sast, codeql, dependency-review, changes, test, tests]
     runs-on: ${{ inputs.runs-on || vars.RUNNER || 'ubuntu-26.04' }}
     timeout-minutes: 5
     env:
@@ -607,6 +707,7 @@ jobs:
       ENABLED_ACTIONLINT: ${{ inputs.workflow-lint }}
       ENABLED_ZIZMOR: ${{ inputs.zizmor }}
       ENABLED_OSV_SCANNER: ${{ inputs.osv-scanner }}
+      ENABLED_SAST: ${{ inputs.sast }}
       ENABLED_GITLEAKS: ${{ inputs.gitleaks == 'true' || (inputs.gitleaks == 'auto' && github.event.repository.visibility == 'public') }}
       ENABLED_CODEQL: ${{ inputs.codeql }}
       ENABLED_DEPENDENCY_REVIEW: ${{ inputs.dependency-review }}
@@ -617,6 +718,7 @@ jobs:
       RESULT_ZIZMOR: ${{ needs.lint.result }}
       RESULT_GITLEAKS: ${{ needs.gitleaks.result }}
       RESULT_OSV_SCANNER: ${{ needs.osv-scanner.result }}
+      RESULT_SAST: ${{ needs.sast.result }}
       RESULT_CODEQL: ${{ needs.codeql.result }}
       RESULT_DEPENDENCY_REVIEW: ${{ needs.dependency-review.result }}
       RESULT_CHANGES: ${{ needs.changes.result }}
@@ -629,11 +731,11 @@ jobs:
           fail=0
           val() { local n=$1; printf '%s' "${!n}"; }
           # A job that failed or was cancelled always fails the gate, required or not.
-          for j in DIAGRAMS ACTIONLINT ZIZMOR GITLEAKS OSV_SCANNER CODEQL DEPENDENCY_REVIEW CHANGES TEST TESTS; do
+          for j in DIAGRAMS ACTIONLINT ZIZMOR GITLEAKS OSV_SCANNER SAST CODEQL DEPENDENCY_REVIEW CHANGES TEST TESTS; do
             r=$(val "RESULT_$j")
             case "$r" in failure|cancelled) echo "::error::$j: $r"; fail=1 ;; esac
           done
-          for j in diagrams actionlint zizmor gitleaks osv-scanner codeql dependency-review test tests; do
+          for j in diagrams actionlint zizmor gitleaks osv-scanner sast codeql dependency-review test tests; do
             up=$(printf '%s' "$j" | tr 'a-z-' 'A-Z_')
             enabled=$(val "ENABLED_$up")
             result=$(val "RESULT_$up")
