@@ -1,0 +1,73 @@
+name: ZAP baseline scan
+
+# Runs the OWASP ZAP baseline scan (passive only: it crawls for a minute or two and reads responses, no attacks)
+# against a live URL, and keeps one issue per target up to date with ZAP's report: missing security headers, unsafe
+# cookies, mixed content and the like. ZAP runs in Docker, so this needs a GitHub-hosted runner (the self-hosted ones
+# have no Docker). The image is pinned by digest. Alerts never fail the job: the issue (opened on the first alerts and
+# updated with each later report) is the output, and the full HTML/JSON report is the `zap-baseline` artifact. A repo's
+# `rules-file` (ZAP's tab-separated rule config) can IGNORE a rule it has decided to accept.
+#
+# Caller:
+#   on:
+#     schedule:
+#       - cron: '41 7 * * 1'
+#         timezone: America/New_York
+#     workflow_dispatch:
+#   jobs:
+#     zap:
+#       permissions:
+#         contents: read
+#         issues: write
+#       uses: AardeYamz/infra-workflows/.github/workflows/zap-baseline.yml@<sha> # <tag>
+#       with:
+#         target: https://www.example.org
+on:
+  workflow_call:
+    inputs:
+      target:
+        description: URL to scan.
+        type: string
+        required: true
+      rules-file:
+        description: Path in the caller's repo of a ZAP rules file (tab-separated id, IGNORE/WARN/FAIL, name). Empty for none.
+        type: string
+        default: ''
+      minutes:
+        description: Minutes ZAP may spend crawling.
+        type: number
+        default: 2
+      runs-on:
+        description: Runner label. Must have Docker (GitHub-hosted).
+        type: string
+        default: ubuntu-26.04
+
+permissions:
+  contents: read
+
+jobs:
+  zap:
+    name: ZAP baseline
+    runs-on: ${{ inputs.runs-on }}
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      issues: write # the report issue
+    concurrency:
+      group: zap-baseline-${{ inputs.target }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: inputs.rules-file != ''
+        with:
+          persist-credentials: false
+
+      - uses: zaproxy/action-baseline@de8ad967d3548d44ef623df22cf95c3b0baf8b25 # v0.15.0
+        with:
+          target: ${{ inputs.target }}
+          rules_file_name: ${{ inputs.rules-file }}
+          docker_name: ghcr.io/zaproxy/zaproxy@sha256:d0fa70b1d435b883ed66ab97f8b50a5406dc75e9fbaeef80a8884293c8f9437c # stable, 2026-11-29
+          cmd_options: -m ${{ inputs.minutes }}
+          issue_title: 'ZAP baseline: ${{ inputs.target }}'
+          artifact_name: zap-baseline
+          allow_issue_writing: ${{ github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
+          fail_action: false
