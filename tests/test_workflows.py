@@ -480,7 +480,7 @@ class GateTest(StepTest):
     """ci.yml's gate fails when an enabled gitleaks job did not succeed."""
 
     workflow = "ci.yml"
-    JOBS = ("DIAGRAMS", "ACTIONLINT", "ZIZMOR", "GITLEAKS", "OSV_SCANNER", "CODEQL", "DEPENDENCY_REVIEW", "TEST", "TESTS")
+    JOBS = ("DIAGRAMS", "ACTIONLINT", "ZIZMOR", "GITLEAKS", "OSV_SCANNER", "SAST", "CODEQL", "DEPENDENCY_REVIEW", "TEST", "TESTS")
 
     def gate(self, gitleaks_enabled, gitleaks_result):
         env = {f"ENABLED_{j}": "false" for j in self.JOBS}

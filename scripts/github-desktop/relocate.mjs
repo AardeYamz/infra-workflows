@@ -62,7 +62,7 @@ async function inDesktop(fn, fnArgs) {
   let page;
   for (let i = 0; i < 30 && !page; i++) {
     await sleep(1000);
-    try { page = (await (await fetch(`http://127.0.0.1:${PORT}/json`)).json()).find(p => p.type === 'page'); } catch {}
+    try { page = (await (await fetch(`http://127.0.0.1:${PORT}/json`)).json()).find(p => p.type === 'page'); } catch {}  // nosemgrep: react-insecure-request -- the local Chrome DevTools port
   }
   if (!page) { console.error('debug port never came up'); process.exit(1); }
   const ws = new WebSocket(page.webSocketDebuggerUrl);
