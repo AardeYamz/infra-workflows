@@ -1,4 +1,4 @@
-"""Runs branch-limit.yml's script against a stand-in `gh`."""
+"""Runs the branch-limit action's script against a stand-in `gh`."""
 import os
 import subprocess
 import tempfile
@@ -6,14 +6,15 @@ import textwrap
 import unittest
 from pathlib import Path
 
-WORKFLOW = Path(__file__).parent.parent / ".github/workflows/branch-limit.yml"
-SCRIPT = textwrap.dedent(WORKFLOW.read_text().split("        run: |\n")[1])
+ACTION = Path(__file__).parent.parent / "branch-limit/action.yml"
+SCRIPT = textwrap.dedent(ACTION.read_text().split("      run: |\n")[1])
 GH = """#!/bin/bash
 echo "$*" >> "$LOG"
 case "$*" in
   *"/branches?"*) echo main; for i in $(seq 2 "$COUNT"); do echo "feature/$i"; done ;;
   *"/pulls?state=closed"*) printf '%s\\n' feature/2 feature/3 feature/2 main gone/branch ;;
   *"/comments --jq"*) echo "${SEEN:-}" ;;
+  "api -X PATCH"*) exit "${PATCH_EXIT:-0}" ;;
 esac
 """
 
@@ -27,7 +28,8 @@ class BranchLimit(unittest.TestCase):
             log = Path(d, "log")
             log.touch()
             env = dict(os.environ, PATH=f"{d}:{os.environ['PATH']}", LOG=str(log), COUNT=str(count), PR_NUMBER="7",
-                       DEFAULT_BRANCH="main", MAX="40", GITHUB_REPOSITORY="o/r", **extra)
+                       DEFAULT_BRANCH="main", MAX="40", COMMENT="true", FAIL="true", GITHUB_REPOSITORY="o/r")
+            env.update(extra)
             r = subprocess.run(["bash", "-e", "-c", SCRIPT], env=env, capture_output=True, text=True)
             return r.returncode, log.read_text()
 
@@ -54,6 +56,20 @@ class BranchLimit(unittest.TestCase):
         code, log = self.run_script(39, SEEN="99")
         self.assertEqual(code, 0)
         self.assertIn("39 of 40 branches", log)
+
+    def test_comment_off_still_fails(self):
+        code, log = self.run_script(43, COMMENT="false")
+        self.assertEqual(code, 1)
+        self.assertNotIn("-f body", log)
+
+    def test_fail_off_comments_and_passes(self):
+        code, log = self.run_script(43, FAIL="false")
+        self.assertEqual(code, 0)
+        self.assertIn("**3 over**", log)
+
+    def test_patch_refused_posts_new(self):
+        code, log = self.run_script(41, SEEN="99", PATCH_EXIT="1")
+        self.assertIn("issues/7/comments -f body", log)
 
 
 if __name__ == "__main__":
