@@ -1,18 +1,19 @@
 name: Branch limit
 
-# Keeps a repo at or under `max-branches`. GitHub cannot refuse the push itself, so a branch that takes the repo over the
-# limit is deleted right after it is created, and one issue reminds the owner to delete merged branches. The issue records
-# the deleted branch's commit, so it can be restored. Branches that already exist are never deleted.
+# A required check that fails while the repo has more than `max-branches` branches. It deletes nothing: it comments on
+# the PR how many branches over the limit the repo is and which branches to delete (those whose PR was merged or closed,
+# so squash merges count), and updates that one comment on each run. Once enough branches are deleted, re-run the check.
 #
-# Call it from a workflow on the default branch:
-#   on: create
+# Call it from a workflow that runs on every PR, with no path filters (a required check that never runs blocks merging):
+#   on: pull_request
 #   jobs:
 #     branch-limit:
-#       if: github.event.ref_type == 'branch'
 #       permissions:
-#         contents: write
-#         issues: write
+#         contents: read
+#         pull-requests: write
 #       uses: AardeYamz/infra-workflows/.github/workflows/branch-limit.yml@<sha> # <tag>
+# Then require the check `branch-limit / Branch limit` on the default branch (a ruleset's required status checks).
+# Dependabot PRs get a read-only token: the check still fails, without the comment.
 on:
   workflow_call:
     inputs:
@@ -29,45 +30,62 @@ permissions:
   contents: read
 
 jobs:
-  enforce:
-    if: github.event_name == 'create' && github.event.ref_type == 'branch'
+  check:
+    name: Branch limit
     runs-on: ${{ inputs.runs-on || vars.RUNNER || 'ubuntu-26.04' }}
     timeout-minutes: 10
     permissions:
-      contents: write
-      issues: write
+      contents: read
+      pull-requests: write
     steps:
-      - name: Delete a branch over the limit and remind
+      - name: Count branches and comment when over the limit
         env:
           GH_TOKEN: ${{ github.token }}
-          BRANCH: ${{ github.event.ref }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
           MAX: ${{ inputs.max-branches }}
         run: |
           set -euo pipefail
           names=$(gh api --paginate "repos/$GITHUB_REPOSITORY/branches?per_page=100" --jq '.[].name')
-          count=$(grep -c . <<<"$names")
-          if [ "$count" -le "$MAX" ] || [ "$BRANCH" = "$DEFAULT_BRANCH" ] || ! grep -qxF -- "$BRANCH" <<<"$names"; then
-            echo "$count branches (limit $MAX): nothing to do."
+          count=$(grep -c . <<<"$names" || true)
+          over=$(( count - MAX ))
+          marker='<!-- branch-limit -->'
+          seen=''
+          if [ -n "$PR_NUMBER" ]; then
+            seen=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/comments" \
+              --jq ".[] | select(.user.login == \"github-actions[bot]\" and (.body | startswith(\"$marker\"))) | .id" | head -n1)
+          fi
+          comment() {
+            [ -n "$PR_NUMBER" ] || return 0
+            if [ -n "$seen" ]; then
+              gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$seen" -f body="$1" --silent
+            else
+              gh api "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/comments" -f body="$1" --silent
+            fi
+          }
+          if [ "$over" -le 0 ]; then
+            echo "$count branches (limit $MAX)."
+            if [ -n "$seen" ]; then
+              comment "$(printf '%s\n' "$marker" "✅ **Branch limit:** $count of $MAX branches. Thanks for cleaning up.")" \
+                || echo "::warning::Could not update the comment."
+            fi
             exit 0
           fi
-          encoded=$(python3 -c 'import os, urllib.parse; print(urllib.parse.quote(os.environ["BRANCH"]))')
-          sha=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/$encoded" --jq .object.sha)
-          title='Branch limit reached: delete merged branches'
+          # Branches of this repo's merged or closed PRs that still exist, newest PR first, never the default branch.
+          done_branches=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls?state=closed&per_page=100" \
+            --jq ".[] | select(.head.repo.full_name == \"$GITHUB_REPOSITORY\") | .head.ref" \
+            | awk '!seen[$0]++' | grep -vxF -- "$DEFAULT_BRANCH" | grep -xF -f <(printf '%s\n' "$names") || true)
           # Branch names go in code spans, so that one containing "@" mentions nobody.
-          body=$(printf '%s\n' \
-            "\`$BRANCH\` took this repo to $count branches (limit $MAX), so it was deleted." \
-            "" \
-            "- Commit: $sha" \
-            "- Restore, after deleting merged branches: \`git push origin $sha:refs/heads/$BRANCH\`")
-          # The reminder comes first: if it cannot be written, the branch and its commit stay.
-          issue=$(gh issue list --state open --search "in:title \"$title\"" --json number,title \
-            --jq "map(select(.title == \"$title\")) | .[0].number // empty" -R "$GITHUB_REPOSITORY")
-          if [ -n "$issue" ]; then
-            gh issue comment "$issue" --body "$body" -R "$GITHUB_REPOSITORY"
+          if [ -n "$done_branches" ]; then
+            list=$(sed 's/.*/- `&`/' <<<"$done_branches")
+            del=$(printf '%s ' $done_branches | head -c 3000)
+            how=$(printf '%s\n' "Their PRs are merged or closed:" "" "$list" "" "Delete them with:" "" '```' "git push origin --delete $del" '```')
           else
-            gh issue create --title "$title" --body "$body" -R "$GITHUB_REPOSITORY"
+            how="No branch has a merged or closed PR. Delete branches whose work is finished: \`git push origin --delete <branch>\`."
           fi
-          gh api -X DELETE "repos/$GITHUB_REPOSITORY/git/refs/heads/$encoded"
-          echo "::error::$BRANCH deleted: over the $MAX branch limit. Delete merged branches."
+          body=$(printf '%s\n' "$marker" \
+            "❌ **Branch limit:** this repo has $count branches, **$over over** the limit of $MAX. Delete at least $over, then re-run this check." \
+            "" "$how")
+          comment "$body" || echo "::warning::Could not comment on the PR (a Dependabot PR's token is read-only)."
+          echo "::error::$count branches, $over over the limit of $MAX. Delete merged branches, then re-run."
           exit 1
