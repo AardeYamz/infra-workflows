@@ -1,0 +1,135 @@
+name: Terraform drift check
+
+# Runs a speculative plan of the default branch in HCP Terraform and reports any pending change in one issue. A plan
+# differs from "No changes" when someone edited the live system by hand, or when a merged change is still waiting to be
+# confirmed. The issue is opened (and assigned to the repo owner) on the first drift, its body is rewritten on later runs,
+# and it is closed by the first clean run. Nothing is ever applied. The job fails only when the check itself fails.
+# Email addresses are redacted from the log and the issue.
+#
+# tf-api-token: an HCP Terraform token that can plan the workspace (the one terraform-plan-comment.yml uses).
+# Caller:
+#   on:
+#     schedule:
+#       - cron: '17 6 * * *'
+#         timezone: America/New_York
+#     workflow_dispatch:
+#   jobs:
+#     drift:
+#       permissions:
+#         contents: read
+#         issues: write
+#       uses: AardeYamz/infra-workflows/.github/workflows/terraform-drift.yml@<sha> # <tag>
+#       secrets:
+#         tf-api-token: ${{ secrets.TF_API_TOKEN }}
+on:
+  workflow_call:
+    inputs:
+      directory:
+        description: Terraform root directory (the one with the cloud block).
+        type: string
+        default: terraform
+      terraform-version:
+        description: Terraform version. Keep it the same as the workspace's.
+        type: string
+        default: 1.17.2
+      runs-on:
+        description: Runner label. Empty means the caller's vars.RUNNER, else ubuntu-26.04.
+        type: string
+        default: ''
+    secrets:
+      tf-api-token:
+        description: HCP Terraform token that can plan the workspace.
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  drift:
+    name: Drift check
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ${{ inputs.runs-on || vars.RUNNER || 'ubuntu-26.04' }}
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      issues: write # the drift issue
+    concurrency:
+      group: terraform-drift-${{ inputs.directory }}
+      cancel-in-progress: false
+    defaults:
+      run:
+        shell: bash
+        working-directory: ${{ inputs.directory }}
+    env:
+      TF_IN_AUTOMATION: 'true'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Keeps the token out of a reused runner's home folder (see terraform-plan-comment.yml).
+      - name: Keep the CLI credentials in the job's temp folder
+        working-directory: .
+        run: echo "TF_CLI_CONFIG_FILE=$RUNNER_TEMP/terraformrc" >> "$GITHUB_ENV"
+
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: ${{ inputs.terraform-version }}
+          cli_config_credentials_token: ${{ secrets.tf-api-token }}
+          terraform_wrapper: false
+
+      - name: Init
+        run: terraform init -input=false -no-color
+
+      # -detailed-exitcode: 0 no changes, 1 error, 2 changes pending.
+      - name: Plan
+        id: plan
+        run: |
+          set +e
+          terraform plan -input=false -no-color -lock=false -detailed-exitcode 2>&1 \
+            | sed -E 's/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/<redacted>/g' > "$RUNNER_TEMP/plan.txt"
+          status=${PIPESTATUS[0]}
+          cat "$RUNNER_TEMP/plan.txt"
+          echo "status=$status" >> "$GITHUB_OUTPUT"
+
+      - name: Report in an issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          OWNER: ${{ github.repository_owner }}
+          STATUS: ${{ steps.plan.outputs.status }}
+          TF_DIR: ${{ inputs.directory }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          if [ "$STATUS" != 0 ] && [ "$STATUS" != 2 ]; then
+            echo "::error::terraform plan exited $STATUS, so drift is unknown; see the log."
+            exit 1
+          fi
+          title="Terraform drift: $TF_DIR"
+          number=$(gh issue list --state open --author 'app/github-actions' --limit 200 --json number,title |
+            jq -r --arg t "$title" '[.[] | select(.title == $t) | .number] | first // empty')
+          if [ "$STATUS" = 0 ]; then
+            echo "No drift." | tee -a "$GITHUB_STEP_SUMMARY"
+            if [ -n "$number" ]; then
+              gh issue close "$number" --comment "A later check found no changes: $RUN_URL"
+            fi
+            exit 0
+          fi
+          body="$RUNNER_TEMP/issue.md"
+          {
+            echo "The plan of the default branch has pending changes ([run]($RUN_URL))."
+            echo
+            echo "Either the live system was changed outside Terraform, or a merged change still waits for confirmation."
+            echo "Fix it in code or confirm the waiting run. Check before applying: an apply reverts manual edits."
+            echo
+            echo '````'
+            tail -c 60000 "$RUNNER_TEMP/plan.txt"
+            echo
+            echo '````'
+          } > "$body"
+          if [ -n "$number" ]; then
+            gh issue edit "$number" --body-file "$body"
+          else
+            gh issue create --title "$title" --body-file "$body" --assignee "$OWNER"
+          fi
+          echo "::warning::Drift found; see the issue \"$title\"."
