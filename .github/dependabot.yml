@@ -11,6 +11,11 @@ updates:
       default-days: 7
       # Our own Worker package (deploy-cloudflare): its releases are ours, so take them at the next run, not a week later.
       exclude: ["AardeYamz/infra-cf-worker"]
+    groups:
+      # Every github/codeql-action step in a workflow must run the same version (init, analyze, upload-sarif): bump them
+      # in one PR, or CodeQL fails with "Loaded a configuration file for version X, but running version Y".
+      codeql-action:
+        patterns: ["github/codeql-action", "github/codeql-action/*"]
   - package-ecosystem: npm
     directories: ["/mermaid-lint", "/d2-lint"]
     schedule:
