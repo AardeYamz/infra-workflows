@@ -7,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import unittest.mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.join(HERE, "..")
@@ -89,6 +90,27 @@ class SkipReasonTest(unittest.TestCase):
                 f.write("SECRET=1\n")
             self.assertIsNone(gitrepos.skip_reason(d))  # sync may still merge into it
             self.assertIn(".env", gitrepos.skip_reason(d, ignored=True))  # prune must keep it
+
+
+class GitEncodingTest(unittest.TestCase):
+    def test_git_output_is_decoded_as_utf8_whatever_the_locale(self):
+        from common import gitrepos
+        msg = "caf\u00e9 \u2713 \u65e5\u672c"
+        with tempfile.TemporaryDirectory() as d:
+            for a in (["init", "-q", "-b", "main"], ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q",
+                                                      "--allow-empty", "-m", msg]):
+                subprocess.run(["git", *a], cwd=d, check=True, capture_output=True)
+            self.assertEqual(gitrepos.git(d, "log", "-1", "--format=%s")[1], msg)
+            real = subprocess.run
+            seen = {}
+
+            def spy(*a, **kw):
+                seen.update(kw)
+                return real(*a, **kw)
+            with unittest.mock.patch("subprocess.run", spy):
+                gitrepos.git(d, "log", "-1")
+        # the codec is pinned, so a cp1252 console cannot abort a run on non-ASCII output
+        self.assertEqual((seen.get("encoding"), seen.get("errors")), ("utf-8", "replace"))
 
 
 class ReposCliTest(unittest.TestCase):

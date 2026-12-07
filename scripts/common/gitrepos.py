@@ -20,7 +20,8 @@ WORKTREES = GITHUB / ".worktrees"
 
 def git(cwd, *args):
     """(returncode, stdout, stderr-or-stdout) of git -C cwd args."""
-    r = subprocess.run(["git", "-C", str(cwd), *args], capture_output=True, text=True)
+    r = subprocess.run(["git", "-C", str(cwd), *args], capture_output=True, text=True,
+                       encoding="utf-8", errors="replace")  # git writes UTF-8; the locale codec (cp1252) can abort on it
     return r.returncode, r.stdout.strip(), (r.stderr.strip() or r.stdout.strip())
 
 
@@ -107,7 +108,7 @@ def merged_pr_heads(repo):
         r = subprocess.run(
             ["gh", "pr", "list", "--state", "merged", "--limit", "200",
              "--json", "headRefName,headRefOid"],
-            cwd=repo, capture_output=True, text=True)
+            cwd=repo, capture_output=True, text=True, encoding="utf-8", errors="replace")
         if r.returncode == 0:
             return {p["headRefName"]: p["headRefOid"] for p in json.loads(r.stdout)}
     except (OSError, ValueError):
