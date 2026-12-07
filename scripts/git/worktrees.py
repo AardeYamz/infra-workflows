@@ -63,7 +63,7 @@ def prune_trees(repo, trees, base, prs, apply):
     removed = kept = 0
     for d in trees:
         branch = git(d, "branch", "--show-current")[1]
-        reason = gitrepos.skip_reason(d)
+        reason = gitrepos.skip_reason(d, ignored=True)
         if reason is None and not gitrepos.is_merged(repo, git(d, "rev-parse", "HEAD")[1], base, prs, branch):
             reason = f"not merged into origin/{base}"
         if reason:
