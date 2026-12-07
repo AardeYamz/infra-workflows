@@ -24,7 +24,7 @@ GitHub Desktop stores each repo's path in an IndexedDB (`%APPDATA%\GitHub Deskto
 ## Notes
 
 - The script strips `ELECTRON_RUN_AS_NODE` (set by VS Code / Claude Code) when launching GitHub Desktop; with it set the app starts as plain Node and rejects the debug flags.
-- A dry run touches nothing (it only prints what it would do). With `--apply` the script closes GitHub Desktop, backs up IndexedDB to `%TEMP%\ghd-indexeddb-backup-<timestamp>`, launches the app with `--remote-debugging-port=9222 --remote-debugging-address=127.0.0.1`, rewrites paths over the DevTools protocol, then relaunches normally. To restore: close the app and copy the backup over `IndexedDB`.
+- A dry run touches nothing (it only prints what it would do). With `--apply` the script closes GitHub Desktop, backs up IndexedDB to `%TEMP%\ghd-indexeddb-backup-<timestamp>`, launches the app with `--remote-debugging-port=0 (Chromium picks the port) --remote-debugging-address=127.0.0.1`, rewrites paths over the DevTools protocol, then relaunches normally. To restore: close the app and copy the backup over `IndexedDB`.
 - Launching with a debug port may be refused by auto-mode permission classifiers. Explain what it does and get explicit user approval first.
 - `relocate.mjs claude-sessions --from ... --to ...` does the same for Claude Code session folders in `~/.claude/projects` (files that already exist at the target stay in the old folder, which is then kept; backup in `%TEMP%`).
 - Requires Node 22+ (built-in `fetch` and `WebSocket`). Windows only.
