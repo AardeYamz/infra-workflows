@@ -1,0 +1,115 @@
+# How a change goes through CI, from push to deploy, and what each step checks. Rendered to pipeline.svg (see docs/pipeline.md):
+#   d2 --layout elk --pad 20 docs/pipeline.d2 docs/pipeline.svg
+direction: right
+
+classes: {
+  trigger: {shape: oval; style: {fill: "#f3e8fd"; stroke: "#8250df"}}
+  block: {style: {fill: "#e8f1fb"; stroke: "#1f6feb"}}
+  report: {style: {fill: "#f6f8fa"; stroke: "#8c959f"; stroke-dash: 3}}
+  gate: {shape: diamond; style: {fill: "#dafbe1"; stroke: "#1a7f37"; bold: true}}
+  write: {style: {fill: "#fff4e5"; stroke: "#c77700"}}
+  ext: {style: {fill: "#eef7ee"; stroke: "#2e7d32"}}
+}
+
+legend: "Legend" {
+  near: bottom-left
+  t: "event" {class: trigger}
+  b: "check that can fail the gate" {class: block}
+  r: "opt-in or skipped when not needed" {class: report}
+  w: "job with a write token\n(runs main's copy, never PR code)" {class: write}
+  g: "required check" {class: gate}
+}
+
+pr: "1. PR opened or pushed\n(people, Claude, Dependabot,\nchore/workflows-bump)" {class: trigger}
+push: "5. push to main" {class: trigger}
+cron: "schedule or manual" {class: trigger}
+
+caller: "2. repo's ci.yml: a thin caller\ntriggers, concurrency, permissions,\nuses: infra-workflows/ci.yml@<sha> # vX.Y.Z\nwith: d2, test, branch-limit, ..." {class: ext}
+pr -> caller
+
+ci: "3. CI run: infra-workflows ci.yml (one run, check names ci / <job>)" {
+  direction: down
+  changes: "changes\nPR: docs-only? (skips tests)\nmain: tested pins-only merge?\n(skips lint and tests)" {class: block}
+
+  lint: "lint (one runner, every step runs)" {
+    actionlint: "actionlint\nworkflow syntax, expressions,\nshellcheck on run: scripts" {class: block}
+    zizmor: "zizmor\ninjection, unpinned actions,\noverscoped tokens; SARIF on public repos" {class: block}
+    mermaid: "mermaid-lint\nevery mermaid block parses" {class: block}
+    d2: "d2-lint\nevery .d2 compiles and lays out" {class: block}
+  }
+
+  security: "security scans (parallel)" {
+    gitleaks: "gitleaks\nsecrets in the run's new commits\nfails on any finding" {class: block}
+    osv: "osv-scanner\nknown-vulnerable dependencies\nPR fails only on ones it adds" {class: block}
+    sast: "sast (Opengrep)\nsemgrep security rules\nPR fails on new ERROR findings" {class: block}
+    codeql: "codeql\nsemantic code analysis\n(opt-in, needs code scanning)" {class: report}
+    depreview: "dependency-review\nPR adds a vulnerable package?\n(opt-in, PRs only)" {class: report}
+  }
+
+  branchlimit: "Branch limit\nrepo over 40 branches?\n(PRs only)" {class: block}
+
+  tests: "test / tests (matrix)\ninstall + the repo's own tests\nskipped on docs-only PRs" {class: block}
+
+  gate: "ci / gate\nevery required job succeeded\n(the only required check)" {class: gate}
+
+  changes -> tests: "code changed"
+  changes -> lint: "not a pins-only merge"
+  lint -> gate
+  security -> gate
+  branchlimit -> gate
+  tests -> gate
+}
+caller -> ci
+
+after: "after CI completes (workflow_run)" {
+  direction: down
+  comment: "branch-limit-comment\nlists branches to delete\n(broker token: pr-comment)" {class: write}
+  retry: "retry\nre-runs jobs lost with a runner,\nup to 3 tries (broker: retry)" {class: write}
+  automerge: "automerge / dependabot-auto-merge\nsafe Dependabot bumps merge\nonce the gate passed (broker: merge)" {class: write}
+}
+ci.gate -> after: "completed"
+
+previews: "PR previews, alongside CI (site repos)" {
+  direction: down
+  build: "preview-build\nbuilds each PR commit once\nartifact pr-<n>-<sha>, no secrets" {class: block}
+  dispatch: "preview-dispatch-broker\nstarts the deploy" {class: write}
+  deploy: "preview-deploy\nsingle lane: newest build of every PR\n(+ main) to Cloudflare or Vercel,\ncomments the preview link" {class: write}
+  build -> dispatch -> deploy
+}
+pr -> previews.build
+
+review: "4. review: preview link, check results,\nthreads resolved" {class: ext}
+ci.gate -> review: "green"
+previews.deploy -> review
+review -> merge
+after.automerge -> merge
+merge: "merge to main" {class: trigger}
+merge -> push
+push -> caller: "CI again on main" {style.stroke-dash: 3}
+
+main: "6. on main" {
+  direction: down
+  ship: "deploy / release / terraform-release\nneeds the CI job; secrets in\nprotected environments" {class: write}
+  sync: "sync-prs-broker\nmerges main into open, behind PRs\n(back to 1 for each)" {class: write}
+}
+push -> main.ship
+push -> main.sync
+
+scheduled: "scheduled checks (caller owns the cron)" {
+  direction: down
+  drift: "terraform-drift\nplan without apply;\none issue while drifted" {class: report}
+  trivy: "trivy-images\nfixable HIGH/CRITICAL CVEs\nin container images" {class: report}
+  zap: "zap-baseline\npassive scan of the live site:\nheaders, cookies, mixed content" {class: report}
+  scorecard: "scorecard\nOpenSSF repo hygiene" {class: report}
+  hourly: "sync-clock (hourly)\ninfra-sites: sync PRs,\nretry lost runs" {class: write}
+}
+cron -> scheduled
+
+shared: "changing the shared workflows (infra-workflows)" {
+  direction: down
+  selftest: "Self-test\nlinters on broken fixtures,\ntemplates at the PR's commit" {class: block}
+  release: "release\ntag vX.Y.Z, move v1" {class: write}
+  bump: "bump-consumers\nopens a chore/workflows-bump PR\nin every repo (back to 1),\nauto-merged when green" {class: write}
+  selftest -> release: "merged"
+  release -> bump
+}
