@@ -11,7 +11,8 @@ permissions: {}
 
 jobs:
   comment:
-    if: github.event.workflow_run.event == 'pull_request'
+    # A cancelled check was replaced by a newer commit's run, which comments instead.
+    if: github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.conclusion != 'cancelled'
     permissions:
       contents: read
       pull-requests: write   # comments, when the broker gives no token
