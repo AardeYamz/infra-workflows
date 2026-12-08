@@ -93,7 +93,7 @@ jobs:
   ci:
     permissions:
       contents: read
-      pull-requests: write   # ci.yml's branch limit job asks for it (off here: the job above runs it)
+      pull-requests: read
       security-events: write   # zizmor and codeql upload SARIF
       actions: read
     uses: ./.github/workflows/ci.yml
