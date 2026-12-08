@@ -6,24 +6,23 @@ name: Branch limit
 # re-run the check.
 #
 # Who comments:
-#   - As the AardeYamz automation App (recommended): set `comment: false` here and add branch-limit-broker.yml as a
-#     `workflow_run` follow-up (see its header). A pull_request job may get no App token that can write (the broker's rule).
-#   - As github-actions[bot]: leave `comment: true`. The `permissions:` block below gives Dependabot runs a write token too.
+#   - As github-actions[bot] (default, `comment: true`). The job checks out nothing, so its write token never meets PR code.
+#     Dependabot and fork PRs get a read-only token: the comment is skipped with a warning, the check still counts.
+#   - As the AardeYamz automation App: set `comment: false` here and add branch-limit-broker.yml as a `workflow_run`
+#     follow-up (see its header).
 #
-# Repos that call ci.yml turn this on there instead (`branch-limit: true`, check `ci / Branch limit`, covered by `ci / gate`).
-#
-# Caller, on every PR with no path filters (a required check that never runs blocks merging):
-#   name: Branch limit
-#   on: pull_request
-#   permissions: {}
+# Caller: a second job of the repo's CI workflow (next to the ci.yml job, which keeps `pull-requests: read`), so only this
+# job gets a token that can comment and CI's concurrency group cancels it with the rest of a superseded run:
 #   jobs:
+#     ci:
+#       ...
 #     branch-limit:
+#       if: github.event_name == 'pull_request'
 #       permissions:
 #         contents: read
-#         pull-requests: write   # only with comment: true
+#         pull-requests: write   # comments which branches to delete; nothing else in CI gets it
 #       uses: AardeYamz/infra-workflows/.github/workflows/branch-limit.yml@<sha> # <tag>
-#       with:
-#         comment: false
+# The CI workflow must run on every PR with no path filters (a required check that never runs blocks merging).
 # Then require the check `branch-limit / Branch limit` on the default branch (a ruleset's required status checks).
 on:
   workflow_call:
