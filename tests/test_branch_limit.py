@@ -12,6 +12,7 @@ GH = """#!/bin/bash
 echo "$*" >> "$LOG"
 case "$*" in
   *"/branches?"*) echo main; for i in $(seq 2 "$COUNT"); do echo "feature/$i"; done ;;
+  *"/pulls/7 --jq"*) echo "${HEAD:-}" ;;
   *"/pulls?state=closed"*) printf '%s\\n' feature/2 feature/3 feature/2 main gone/branch ;;
   *"/comments --jq"*) echo "${SEEN:-}" ;;
   "api -X PATCH"*) exit "${PATCH_EXIT:-0}" ;;
@@ -70,6 +71,20 @@ class BranchLimit(unittest.TestCase):
     def test_patch_refused_posts_new(self):
         code, log = self.run_script(41, SEEN="99", PATCH_EXIT="1")
         self.assertIn("issues/7/comments -f body", log)
+
+    def test_own_branch_not_counted(self):
+        code, log = self.run_script(41, HEAD="feature/5")
+        self.assertEqual(code, 0)
+        code, log = self.run_script(42, HEAD="feature/5")
+        self.assertEqual(code, 1)
+        self.assertIn("41 branches, not counting this PR's branch, **1 over**", log)
+        self.assertNotIn("feature/5", log.split("-f body")[-1])
+
+    def test_fork_or_default_head_still_counted(self):
+        for head in ("", "main"):
+            code, log = self.run_script(41, HEAD=head)
+            self.assertEqual(code, 1, head)
+            self.assertNotIn("not counting", log)
 
 
 if __name__ == "__main__":
