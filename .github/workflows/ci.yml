@@ -90,7 +90,9 @@ on:
         type: boolean
         default: true
       zizmor-advanced-security:
-        description: Upload zizmor's SARIF to code scanning (false on private repos without it).
+        description: >-
+          Upload zizmor's SARIF to code scanning. Only public repos upload: a private repo on a personal plan has no code
+          scanning, so there the findings are annotations that fail the job, with no need to pass false.
         type: boolean
         default: true
       gitleaks:
@@ -252,8 +254,8 @@ jobs:
         if: ${{ !cancelled() && inputs.zizmor }}
         uses: zizmorcore/zizmor-action@1b4550e929643b8b26a62303c6bd64814271a4f1 # v0.9.2
         with:
-          advanced-security: ${{ inputs.zizmor-advanced-security }}
-          annotations: ${{ !inputs.zizmor-advanced-security }}
+          advanced-security: ${{ (inputs.zizmor-advanced-security && github.event.repository.visibility == 'public') }}
+          annotations: ${{ !(inputs.zizmor-advanced-security && github.event.repository.visibility == 'public') }}
 
       - name: Mermaid diagrams
         if: ${{ !cancelled() && steps.diagrams.outputs.lint == 'true' }}
@@ -574,7 +576,7 @@ jobs:
     # A push is only looked at when skipping is allowed: code scanning needs an analysis of every default-branch commit.
     if: >-
       inputs.test != '' || inputs.tests != '' ||
-      (github.event_name == 'push' && !inputs.codeql && !(inputs.zizmor && inputs.zizmor-advanced-security))
+      (github.event_name == 'push' && !inputs.codeql && !(inputs.zizmor && (inputs.zizmor-advanced-security && github.event.repository.visibility == 'public')))
     runs-on: ${{ inputs.runs-on || vars.RUNNER || 'ubuntu-26.04' }}
     timeout-minutes: 5
     permissions:
@@ -589,7 +591,7 @@ jobs:
         id: pins
         if: >-
           github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) &&
-          !inputs.codeql && !(inputs.zizmor && inputs.zizmor-advanced-security)
+          !inputs.codeql && !(inputs.zizmor && (inputs.zizmor-advanced-security && github.event.repository.visibility == 'public'))
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
