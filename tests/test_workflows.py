@@ -23,13 +23,22 @@ FAKE_GH = r"""#!/usr/bin/env bash
 jq -cn '$ARGS.positional' --args -- "$@" >> "$FAKE_LOG"
 case "$1 $2" in
   "pr merge") exit "${FAKE_MERGE_EXIT:-0}" ;;
-  "pr view") echo "$FAKE_MERGED_BY" ;;
+  "pr view")  # FAKE_HEADS: one answer per call, the last one repeated
+    if [ -n "${FAKE_HEADS:-}" ]; then
+      [ -f "$RUNNER_TEMP/heads" ] || printf '%s\n' "$FAKE_HEADS" > "$RUNNER_TEMP/heads"
+      head -n1 "$RUNNER_TEMP/heads"
+      [ "$(wc -l < "$RUNNER_TEMP/heads")" -le 1 ] || sed -i 1d "$RUNNER_TEMP/heads"
+    else echo "$FAKE_MERGED_BY"; fi ;;
   "pr checks") echo "$FAKE_CHECKS" ;;
   "pr comment") exit "${FAKE_COMMENT_EXIT:-0}" ;;
   "api --paginate") printf '%s' "$FAKE_COMMENT_IDS"; exit "${FAKE_LIST_EXIT:-0}" ;;
   "api -X") exit "${FAKE_PATCH_EXIT:-0}" ;;
   "api repos/"*"/comments") exit "${FAKE_COMMENT_EXIT:-0}" ;;
-  "api repos/"*"/actions/runs?"*) jq -r "$4" <<< "$FAKE_RUNS" ;;
+  "api repos/"*"/actions/runs?"*)  # FAKE_RUNS_BY_SHA: {"<sha>": {"workflow_runs": [...]}}
+    if [ -n "${FAKE_RUNS_BY_SHA:-}" ]; then
+      sha=${2#*head_sha=}; sha=${sha%%&*}
+      jq -r "$4" <<< "$(jq -c --arg s "$sha" '.[$s] // {workflow_runs: []}' <<< "$FAKE_RUNS_BY_SHA")"
+    else jq -r "$4" <<< "$FAKE_RUNS"; fi ;;
   "workflow run") [ "$3" != "$FAKE_BAD_WORKFLOW" ] ;;
   *) echo "unexpected: gh $*" >&2; exit 99 ;;
 esac
@@ -281,6 +290,26 @@ class BumpMergeTest(StepTest):
         r, comments, merges = self.merge("success", "failure")
         self.assertEqual((r.returncode, comments, merges), (1, [], []))
 
+    def test_a_run_cancelled_by_a_newer_commit_waits_for_that_commit(self):
+        def runs(c):
+            return {"workflow_runs": [{"workflow_id": 0, "event": "pull_request", "run_number": 1, "name": "CI",
+                                       "conclusion": c, "html_url": "https://run/0"}]}
+        r, _, merges = self.merge(FAKE_HEADS="open abc\nopen def",
+                                  FAKE_RUNS_BY_SHA=json.dumps({"abc": runs("cancelled"), "def": runs("success")}))
+        self.assertEqual((r.returncode, len(merges)), (0, 1), r.stderr)
+        self.assertIn("def", merges[0])
+        self.assertIn("::warning::o/r#1: runs on abc did not pass, but def replaced it", r.stdout)
+
+    def test_a_cancelled_run_on_the_current_commit_still_fails(self):
+        r, comments, merges = self.merge("success", "cancelled")
+        self.assertEqual((r.returncode, comments, merges), (1, [], []))
+        self.assertIn("::error::", r.stdout)
+
+
+class BumpConsumersMergeTest(BumpMergeTest):
+    """bump-consumers.yml carries its own copy of the wait loop."""
+    workflow = "bump-consumers.yml"
+
 
 class DispatchAfterMergeTest(StepTest):
     workflow = "dispatch-after-merge.yml"
@@ -480,7 +509,8 @@ class GateTest(StepTest):
     """ci.yml's gate fails when an enabled gitleaks job did not succeed."""
 
     workflow = "ci.yml"
-    JOBS = ("DIAGRAMS", "ACTIONLINT", "ZIZMOR", "GITLEAKS", "OSV_SCANNER", "SAST", "CODEQL", "DEPENDENCY_REVIEW", "TEST", "TESTS")
+    JOBS = ("DIAGRAMS", "ACTIONLINT", "ZIZMOR", "GITLEAKS", "OSV_SCANNER", "SAST", "CODEQL", "DEPENDENCY_REVIEW", "BRANCH_LIMIT",
+            "TEST", "TESTS")
 
     def gate(self, gitleaks_enabled, gitleaks_result):
         env = {f"ENABLED_{j}": "false" for j in self.JOBS}
@@ -507,3 +537,17 @@ class GateTest(StepTest):
         self.assertEqual(self.run_step("Every required job succeeded", **env).returncode, 1)
         env["RESULT_OSV_SCANNER"] = "success"
         self.assertEqual(self.run_step("Every required job succeeded", **env).returncode, 0)
+
+    def branch_limit(self, result, event="pull_request"):
+        env = {f"ENABLED_{j}": "false" for j in self.JOBS}
+        env.update({f"RESULT_{j}": "skipped" for j in self.JOBS}, RESULT_CHANGES="skipped", REQUIRED="", EVENT=event,
+                   CODE="", PIN_ONLY="", ENABLED_BRANCH_LIMIT="true", RESULT_BRANCH_LIMIT=result)
+        return self.run_step("Every required job succeeded", **env).returncode
+
+    def test_too_many_branches_blocks(self):
+        self.assertEqual(self.branch_limit("failure"), 1)
+        self.assertEqual(self.branch_limit("skipped"), 1)
+        self.assertEqual(self.branch_limit("success"), 0)
+
+    def test_branch_limit_is_skipped_outside_pull_requests(self):
+        self.assertEqual(self.branch_limit("skipped", event="push"), 0)

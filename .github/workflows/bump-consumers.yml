@@ -217,6 +217,15 @@ jobs:
             ci=$(ci_state "$sha" 2>"$RUNNER_TEMP/api.err") || { api_error; continue; }
             verdict=${ci%%$'\n'*}
             if [ "$verdict" = fail ]; then
+              # A push to the PR (such as main merged in) cancels the runs on the old head (the callers' concurrency
+              # groups). Log what did not pass on that commit and wait for the new commit's runs instead of giving up.
+              read -r _ now < <(pr_info 2>"$RUNNER_TEMP/api.err" || true)
+              if [ -n "${now:-}" ] && [ "$now" != "$sha" ]; then
+                echo "::warning::$REPO#$PR: runs on $sha did not pass, but $now replaced it; waiting for that commit's runs."
+                echo "${ci#*$'\n'}"
+                green_sha=''
+                continue
+              fi
               echo "::error::$REPO#$PR: a workflow run failed; leaving the PR open for review."
               echo "${ci#*$'\n'}"
               exit 1

@@ -82,6 +82,15 @@ def first_line(text, default="error"):
     return text.splitlines()[0] if text else default
 
 
+def push_reason(text):
+    """The line of git push stderr that says why it failed (the first line is only 'To <url>')."""
+    lines = [l.strip() for l in (text or "").splitlines() if l.strip()]
+    for l in lines:
+        if l.startswith(("!", "error:", "remote:")):
+            return l
+    return lines[-1] if lines else "error"
+
+
 def slug(repo):
     """owner/name of the repo's GitHub origin, or None."""
     url = git(repo, "remote", "get-url", "origin")[1]
@@ -276,7 +285,7 @@ def comment_conflict(name, number, base, tip):
         print(f"  warning #{number}: could not comment: {first_line(err)}")
 
 
-def merge_default(repo, base, branch, ci_owned, apply, label, need_changes=False):
+def merge_default(repo, base, branch, ci_owned, apply, label, need_changes=False, retry=True):
     """Merge origin/<base> into origin/<branch> in a throwaway worktree and push the merge. Returns
     current, updated, conflict, failed, or (with need_changes) empty when nothing would differ from
     <base> afterwards (the branch's changes are already on it)."""
@@ -321,7 +330,14 @@ def merge_default(repo, base, branch, ci_owned, apply, label, need_changes=False
             return "failed"
         rc, _, err = git(tree, "push", "--quiet", "origin", f"HEAD:refs/heads/{branch}")
         if rc != 0:
-            print(f"  FAILED  {label}: push rejected: {first_line(err)}")
+            if retry and "rejected" in err:
+                # Someone pushed to the branch since we fetched it; take their commit and merge again once.
+                frc, _, _ = git(repo, "fetch", "--quiet", "origin",
+                                f"+refs/heads/{branch}:refs/remotes/origin/{branch}")
+                if frc == 0:
+                    print(f"  retry   {label}: branch moved while merging")
+                    return merge_default(repo, base, branch, ci_owned, apply, label, need_changes, retry=False)
+            print(f"  FAILED  {label}: push rejected: {push_reason(err)}")
             return "failed"
         print(f"  updated {label}: +{behind} commit(s) from {base}")
         return "updated"

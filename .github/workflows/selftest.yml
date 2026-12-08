@@ -4,6 +4,8 @@ name: Self-test
 #   - linters: runs mermaid-lint and d2-lint from source on this repo's fixtures, checks that each fails on a
 #     broken diagram, and runs the smoke tests for scripts/
 #   - diagrams, zizmor, actionlint, codeql, dependency-review: calls the read-only templates at this commit, the way a caller would
+#   - branch-limit (pull requests): this repo's own branch limit, the required check `branch-limit / Branch limit`; the comment
+#     comes from branch-limit-comment.yml
 # dependabot-auto-merge and dispatch-after-merge merge and start deploys, so only their callers run them for real; their
 # logic runs against a stand-in `gh` in tests/ (the linters job). sync-prs pushes and has no such test.
 on:
@@ -14,6 +16,12 @@ on:
 
 permissions:
   contents: read
+
+# A new commit on a PR cancels that PR's older run (it exits as cancelled, which is logged), so the newest commit gets
+# built straight away. Pushes to main are never cancelled.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   linters:
@@ -41,6 +49,15 @@ jobs:
             if node "$1" "$2"; then echo "::error::$1 passed $2, which is broken"; fail=1; else echo "ok: $1 rejected $2"; fi
           done
           exit $fail
+
+  branch-limit:
+    if: github.event_name == 'pull_request'
+    permissions:
+      contents: read
+      pull-requests: write   # the called job asks for it; it comments only when comment is true
+    uses: ./.github/workflows/branch-limit.yml
+    with:
+      comment: false
 
   diagrams:
     uses: ./.github/workflows/diagram-lint.yml

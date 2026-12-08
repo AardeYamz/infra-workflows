@@ -1,13 +1,16 @@
 name: Branch limit
 
-# A required check that fails while the repo has more than `max-branches` branches. It deletes nothing. It can comment on the
-# PR how many branches over the limit the repo is and which to delete (those whose PRs are merged or closed, so squash merges
-# count), updating that one comment on each run. Once enough branches are deleted, re-run the check.
+# A required check that fails while the repo has more than `max-branches` branches, not counting the PR's own branch. It
+# deletes nothing. It can comment on the PR how many branches over the limit the repo is and which to delete (those whose PRs
+# are merged or closed, so squash merges count), updating that one comment on each run. Once enough branches are deleted,
+# re-run the check.
 #
 # Who comments:
 #   - As the AardeYamz automation App (recommended): set `comment: false` here and add branch-limit-broker.yml as a
 #     `workflow_run` follow-up (see its header). A pull_request job may get no App token that can write (the broker's rule).
 #   - As github-actions[bot]: leave `comment: true`. The `permissions:` block below gives Dependabot runs a write token too.
+#
+# Repos that call ci.yml turn this on there instead (`branch-limit: true`, check `ci / Branch limit`, covered by `ci / gate`).
 #
 # Caller, on every PR with no path filters (a required check that never runs blocks merging):
 #   name: Branch limit
