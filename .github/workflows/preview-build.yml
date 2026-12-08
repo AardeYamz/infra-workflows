@@ -5,7 +5,7 @@ name: Preview build
 # whose head nobody has built or is building, so a push to one PR is one build, not one per open PR. Builds run without
 # secrets and with persist-credentials: false; nothing here holds a deploy token.
 #
-# Generalised from v3.yannislam.org's pr-previews.yml. Why it is shaped this way: docs/centralization-plan.md.
+# Generalised from v3.yannislam.org's pr-previews.yml. Why it is shaped this way: docs/pipeline.md.
 #
 # Caller (a pull_request-only workflow; never also `push` on all branches, and no workflow_dispatch: a push or dispatch
 # run can write the default branch's Actions cache, and this builds PR code):
