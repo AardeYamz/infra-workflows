@@ -509,7 +509,8 @@ class GateTest(StepTest):
     """ci.yml's gate fails when an enabled gitleaks job did not succeed."""
 
     workflow = "ci.yml"
-    JOBS = ("DIAGRAMS", "ACTIONLINT", "ZIZMOR", "GITLEAKS", "OSV_SCANNER", "SAST", "CODEQL", "DEPENDENCY_REVIEW", "TEST", "TESTS")
+    JOBS = ("DIAGRAMS", "ACTIONLINT", "ZIZMOR", "GITLEAKS", "OSV_SCANNER", "SAST", "CODEQL", "DEPENDENCY_REVIEW", "BRANCH_LIMIT",
+            "TEST", "TESTS")
 
     def gate(self, gitleaks_enabled, gitleaks_result):
         env = {f"ENABLED_{j}": "false" for j in self.JOBS}
@@ -536,3 +537,17 @@ class GateTest(StepTest):
         self.assertEqual(self.run_step("Every required job succeeded", **env).returncode, 1)
         env["RESULT_OSV_SCANNER"] = "success"
         self.assertEqual(self.run_step("Every required job succeeded", **env).returncode, 0)
+
+    def branch_limit(self, result, event="pull_request"):
+        env = {f"ENABLED_{j}": "false" for j in self.JOBS}
+        env.update({f"RESULT_{j}": "skipped" for j in self.JOBS}, RESULT_CHANGES="skipped", REQUIRED="", EVENT=event,
+                   CODE="", PIN_ONLY="", ENABLED_BRANCH_LIMIT="true", RESULT_BRANCH_LIMIT=result)
+        return self.run_step("Every required job succeeded", **env).returncode
+
+    def test_too_many_branches_blocks(self):
+        self.assertEqual(self.branch_limit("failure"), 1)
+        self.assertEqual(self.branch_limit("skipped"), 1)
+        self.assertEqual(self.branch_limit("success"), 0)
+
+    def test_branch_limit_is_skipped_outside_pull_requests(self):
+        self.assertEqual(self.branch_limit("skipped", event="push"), 0)

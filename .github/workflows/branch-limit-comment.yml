@@ -1,10 +1,10 @@
 name: Branch limit comment
 
-# After the Branch limit check, comments on the PR as the automation App how many branches over the limit the repo is
+# After the Self-test run (its branch-limit job), comments on the PR as the automation App how many branches over the limit the repo is
 # and which to delete. Runs main's copy of this file, so the PR never gets a write token.
 on: # zizmor: ignore[dangerous-triggers]
   workflow_run:
-    workflows: [Branch limit]
+    workflows: [Self-test]
     types: [completed]
 
 permissions: {}
