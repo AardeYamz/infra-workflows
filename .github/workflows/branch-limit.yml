@@ -1,6 +1,6 @@
 name: Branch limit
 
-# A required check that fails while the repo has more than `max-branches` branches. It deletes nothing. It can comment on the
+# A required check that fails while the repo has more than `max-branches` branches (the PR's own branch not counted). It deletes nothing. It can comment on the
 # PR how many branches over the limit the repo is and which to delete (those whose PRs are merged or closed, so squash merges
 # count), updating that one comment on each run. Once enough branches are deleted, re-run the check.
 #
