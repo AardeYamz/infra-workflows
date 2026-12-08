@@ -42,10 +42,15 @@ name: CI
 #
 # Check names are `ci / <job>` (e.g. `ci / test`, `ci / lint`). Leave `test` empty for a repo with no tests.
 #
+# Branch limit: `branch-limit: true` adds `ci / Branch limit` on pull requests, which fails while the repo has more than
+# `max-branches` branches (the PR's own not counted; see branch-limit.yml). It deletes nothing and does not comment: for the
+# comment saying which branches to delete, add branch-limit-broker.yml with `workflows: [CI]` (see its header). Push runs
+# skip it, which the gate counts as passed. It replaces a separate branch-limit.yml caller.
+#
 # Gate: the last job, `ci / gate`, waits for every other job and fails unless every required one succeeded, so a repo can
 # require the single check `ci / gate` and never merge with a job unfinished, failed, cancelled or silently skipped.
 # By default every job the caller turned on is required. Narrow it per repo with `required`, a space-separated list of job
-# names (diagrams actionlint zizmor gitleaks osv-scanner sast codeql dependency-review test tests), e.g. `required: diagrams actionlint test`. A required job
+# names (diagrams actionlint zizmor gitleaks osv-scanner sast codeql dependency-review branch-limit test tests), e.g. `required: diagrams actionlint test`. A required job
 # must succeed; the only skips that count as passed are `test` and `tests` on a docs-only PR, lint and tests on a pins-only
 # merge, and `dependency-review` outside a PR. `diagrams`, `actionlint` and `zizmor` all stand for the `lint` job.
 #
@@ -123,6 +128,14 @@ on:
         description: Lowest severity that fails dependency-review (low, moderate, high or critical).
         type: string
         default: moderate
+      branch-limit:
+        description: On pull requests, fail while the repo has more than max-branches branches (the PR's own not counted).
+        type: boolean
+        default: false
+      max-branches:
+        description: Most branches the repo may have with branch-limit, the default branch included.
+        type: number
+        default: 40
       test:
         description: Test command, run in the repo root. Empty skips the test job.
         type: string
@@ -153,7 +166,7 @@ on:
       required:
         description: >-
           Space-separated jobs that must succeed for `ci / gate` to pass (diagrams actionlint zizmor gitleaks osv-scanner
-          sast codeql dependency-review test tests). Empty means every job the caller turned on.
+          sast codeql dependency-review branch-limit test tests). Empty means every job the caller turned on.
         type: string
         default: ''
       timeout-minutes:
@@ -539,6 +552,24 @@ jobs:
   # Does this change need the checks? In a pull request, the tests unless every changed file is docs-only. On a push to
   # the default branch, neither lint nor tests when it is a merge that only moved pinned `uses:` versions and its exact
   # files already passed this workflow on the pull request. Anything else, or a failed lookup, runs everything.
+  # Counts only: the comment saying which branches to delete comes from branch-limit-broker.yml as the automation App.
+  branch-limit:
+    name: Branch limit
+    if: inputs.branch-limit && github.event_name == 'pull_request'
+    runs-on: ${{ inputs.runs-on || vars.RUNNER || 'ubuntu-26.04' }}
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read   # finds the PR's own branch
+    steps:
+      # `$/` is this repo at the commit of this file, not the caller's checkout.
+      - uses: $/branch-limit
+        with:
+          max-branches: ${{ inputs.max-branches }}
+          pr-number: ${{ github.event.pull_request.number }}
+          token: ${{ github.token }}
+          comment: 'false'
+
   changes:
     # A push is only looked at when skipping is allowed: code scanning needs an analysis of every default-branch commit.
     if: >-
@@ -695,7 +726,7 @@ jobs:
   # job succeeded, so an unfinished or failed job can never be merged past.
   gate:
     if: always()
-    needs: [lint, gitleaks, osv-scanner, sast, codeql, dependency-review, changes, test, tests]
+    needs: [lint, gitleaks, osv-scanner, sast, codeql, dependency-review, branch-limit, changes, test, tests]
     runs-on: ${{ inputs.runs-on || vars.RUNNER || 'ubuntu-26.04' }}
     timeout-minutes: 5
     env:
@@ -711,6 +742,7 @@ jobs:
       ENABLED_GITLEAKS: ${{ inputs.gitleaks == 'true' || (inputs.gitleaks == 'auto' && github.event.repository.visibility == 'public') }}
       ENABLED_CODEQL: ${{ inputs.codeql }}
       ENABLED_DEPENDENCY_REVIEW: ${{ inputs.dependency-review }}
+      ENABLED_BRANCH_LIMIT: ${{ inputs.branch-limit }}
       ENABLED_TEST: ${{ inputs.test != '' }}
       ENABLED_TESTS: ${{ inputs.tests != '' }}
       RESULT_DIAGRAMS: ${{ needs.lint.result }}
@@ -721,6 +753,7 @@ jobs:
       RESULT_SAST: ${{ needs.sast.result }}
       RESULT_CODEQL: ${{ needs.codeql.result }}
       RESULT_DEPENDENCY_REVIEW: ${{ needs.dependency-review.result }}
+      RESULT_BRANCH_LIMIT: ${{ needs.branch-limit.result }}
       RESULT_CHANGES: ${{ needs.changes.result }}
       RESULT_TEST: ${{ needs.test.result }}
       RESULT_TESTS: ${{ needs.tests.result }}
@@ -731,11 +764,11 @@ jobs:
           fail=0
           val() { local n=$1; printf '%s' "${!n}"; }
           # A job that failed or was cancelled always fails the gate, required or not.
-          for j in DIAGRAMS ACTIONLINT ZIZMOR GITLEAKS OSV_SCANNER SAST CODEQL DEPENDENCY_REVIEW CHANGES TEST TESTS; do
+          for j in DIAGRAMS ACTIONLINT ZIZMOR GITLEAKS OSV_SCANNER SAST CODEQL DEPENDENCY_REVIEW BRANCH_LIMIT CHANGES TEST TESTS; do
             r=$(val "RESULT_$j")
             case "$r" in failure|cancelled) echo "::error::$j: $r"; fail=1 ;; esac
           done
-          for j in diagrams actionlint zizmor gitleaks osv-scanner sast codeql dependency-review test tests; do
+          for j in diagrams actionlint zizmor gitleaks osv-scanner sast codeql dependency-review branch-limit test tests; do
             up=$(printf '%s' "$j" | tr 'a-z-' 'A-Z_')
             enabled=$(val "ENABLED_$up")
             result=$(val "RESULT_$up")
@@ -751,6 +784,7 @@ jobs:
               if { test "$j" != codeql && test "$j" != dependency-review; } && test "$enabled" = true && test "$PIN_ONLY" = true && test "$RESULT_CHANGES" = success; then echo "ok: $j skipped (version pins only, passed on the pull request)"; continue; fi
               if { test "$j" = test || test "$j" = tests; } && test "$enabled" = true && test "$CODE" != true && test "$RESULT_CHANGES" = success; then echo "ok: test skipped (docs-only change)"; continue; fi
               if test "$j" = dependency-review && test "$EVENT" != pull_request; then echo "ok: dependency-review skipped (not a pull request)"; continue; fi
+              if test "$j" = branch-limit && test "$EVENT" != pull_request; then echo "ok: branch-limit skipped (not a pull request)"; continue; fi
             fi
             echo "::error::$j is required but its result is '$result'"; fail=1
           done
