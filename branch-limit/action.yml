@@ -1,11 +1,11 @@
 name: Branch limit
 description: >-
-  Counts the repo's branches against max-branches. Over the limit it can fail, and can comment on the PR how many over and which
+  Counts the repo's branches (not the PR's own) against max-branches. Over the limit it can fail, and can comment on the PR how many over and which
   branches to delete (those whose PRs are merged or closed). One comment per PR, updated each run. Deletes nothing.
 
 inputs:
   max-branches:
-    description: Most branches the repo may have, the default branch included.
+    description: Most branches the repo may have, the default branch included and the PR's own branch not counted.
     default: '40'
   pr-number:
     description: The PR to comment on. Empty comments nowhere.
@@ -35,6 +35,17 @@ runs:
       run: |
         set -euo pipefail
         names=$(gh api --paginate "repos/$GITHUB_REPOSITORY/branches?per_page=100" --jq '.[].name')
+        # The PR's own branch is not counted: it goes when the PR merges, and counting it would block every new PR (a bot's
+        # bump PR included) in a repo at the limit. Only a branch of this repo, never the default branch.
+        own=''
+        if [ -n "$PR_NUMBER" ]; then
+          own=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" \
+            --jq "select(.head.repo.full_name == \"$GITHUB_REPOSITORY\") | .head.ref" || true)
+          [ "$own" != "$DEFAULT_BRANCH" ] || own=''
+          [ -z "$own" ] || names=$(grep -vxF -- "$own" <<<"$names" || true)
+        fi
+        mine=''
+        [ -z "$own" ] || mine=", not counting this PR's branch"
         count=$(grep -c . <<<"$names" || true)
         over=$(( count - MAX ))
         marker='<!-- branch-limit -->'
@@ -53,9 +64,9 @@ runs:
           gh api "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/comments" -f body="$1" --silent
         }
         if [ "$over" -le 0 ]; then
-          echo "$count branches (limit $MAX)."
+          echo "$count branches (limit $MAX$mine)."
           if [ -n "$seen" ]; then
-            comment "$(printf '%s\n' "$marker" "✅ **Branch limit:** $count of $MAX branches. Thanks for cleaning up.")" \
+            comment "$(printf '%s\n' "$marker" "✅ **Branch limit:** $count of $MAX branches$mine. Thanks for cleaning up.")" \
               || echo "::warning::Could not update the comment."
           fi
           exit 0
@@ -73,7 +84,7 @@ runs:
           how="No branch has a merged or closed PR. Delete branches whose work is finished: \`git push origin --delete <branch>\`."
         fi
         body=$(printf '%s\n' "$marker" \
-          "❌ **Branch limit:** this repo has $count branches, **$over over** the limit of $MAX. Delete at least $over, then re-run the check." \
+          "❌ **Branch limit:** this repo has $count branches$mine, **$over over** the limit of $MAX. Delete at least $over, then re-run the check." \
           "" "$how")
         comment "$body" || echo "::warning::Could not comment on the PR (does the job grant pull-requests: write?)."
         if [ "$FAIL" = true ]; then
