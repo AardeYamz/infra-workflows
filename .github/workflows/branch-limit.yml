@@ -10,6 +10,8 @@ name: Branch limit
 #     `workflow_run` follow-up (see its header). A pull_request job may get no App token that can write (the broker's rule).
 #   - As github-actions[bot]: leave `comment: true`. The `permissions:` block below gives Dependabot runs a write token too.
 #
+# Repos that call ci.yml turn this on there instead (`branch-limit: true`, check `ci / Branch limit`, covered by `ci / gate`).
+#
 # Caller, on every PR with no path filters (a required check that never runs blocks merging):
 #   name: Branch limit
 #   on: pull_request
