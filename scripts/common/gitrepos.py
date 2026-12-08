@@ -121,10 +121,15 @@ def is_merged(repo, oid, base, prs, name):
     return git(repo, "merge-base", "--is-ancestor", oid, f"origin/{base}")[0] == 0 or prs.get(name) == oid
 
 
-def skip_reason(path):
-    """Why a tree must not be touched: detached HEAD or uncommitted changes. None if fine."""
+def skip_reason(path, ignored=False):
+    """Why a tree must not be touched: detached HEAD or uncommitted changes. None if fine.
+    With ignored=True, ignored files (.env, undo manifests) count too: use it before deleting a tree."""
     if not git(path, "branch", "--show-current")[1]:
         return "detached HEAD"
     if git(path, "status", "--porcelain")[1]:
         return "uncommitted changes"
+    if ignored:
+        left = [l[3:] for l in git(path, "status", "--porcelain", "--ignored")[1].splitlines() if l.startswith("!! ")]
+        if left:
+            return "ignored files that removal would delete (%s%s)" % (", ".join(left[:3]), ", ..." if len(left) > 3 else "")
     return None
