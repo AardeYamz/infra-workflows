@@ -73,6 +73,24 @@ class WorktreesCliTest(unittest.TestCase):
                          {"trips", "yl-theme", "workflows", "lam-yan-lik"})
 
 
+class SkipReasonTest(unittest.TestCase):
+    def test_ignored_files_keep_a_tree_only_when_asked(self):
+        from common import gitrepos
+        with tempfile.TemporaryDirectory() as d:
+            def run(*a):
+                subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *a], cwd=d, check=True, capture_output=True)
+            run("init", "-q", "-b", "main")
+            with open(os.path.join(d, ".gitignore"), "w") as f:
+                f.write(".env\n")
+            run("add", ".gitignore")
+            run("commit", "-qm", "init")
+            self.assertIsNone(gitrepos.skip_reason(d, ignored=True))
+            with open(os.path.join(d, ".env"), "w") as f:
+                f.write("SECRET=1\n")
+            self.assertIsNone(gitrepos.skip_reason(d))  # sync may still merge into it
+            self.assertIn(".env", gitrepos.skip_reason(d, ignored=True))  # prune must keep it
+
+
 class ReposCliTest(unittest.TestCase):
     def test_subcommands(self):
         import repos
