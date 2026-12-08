@@ -12,7 +12,7 @@
 // Both are dry runs unless --apply. A dry run touches nothing: it does not close or launch GitHub
 // Desktop (listing its repos needs the app's database, so a dry run only says what it would do).
 import { spawn, execFileSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, readdirSync, renameSync, rmSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -40,10 +40,9 @@ await COMMANDS[command]();
 process.exit(0);
 
 // ---- github-desktop -------------------------------------------------------------------------
-// Closes GitHub Desktop, backs up its IndexedDB, relaunches it with a localhost debug port, runs
+// Closes GitHub Desktop, backs up its IndexedDB, relaunches it with a localhost debug port that Chromium picks (never a fixed one), runs
 // `fn(...fnArgs)` inside the renderer, then relaunches it normally. Returns { result, backup }.
 async function inDesktop(fn, fnArgs) {
-  const PORT = 9222;
   const local = process.env.LOCALAPPDATA, roaming = process.env.APPDATA;
   const kill = () => { try { execFileSync('taskkill', ['/F', '/IM', 'GitHubDesktop.exe'], { stdio: 'ignore' }); } catch {} };
   // 1. Close GitHub Desktop (it holds the DB open) and back up its IndexedDB.
@@ -53,35 +52,51 @@ async function inDesktop(fn, fnArgs) {
   cpSync(path.join(roaming, 'GitHub Desktop', 'IndexedDB'), backup, { recursive: true });
   console.log('backup:', backup);
 
-  // 2. Launch the newest app-* build with a localhost-only debug port.
+  // 2. Launch the newest app-* build with a localhost-only debug port that Chromium picks itself
+  //    (port 0), so no fixed port is guessable. It reports the port in DevToolsActivePort.
   const appDir = readdirSync(path.join(local, 'GitHubDesktop')).filter(d => /^app-/.test(d) && existsSync(path.join(local, 'GitHubDesktop', d, 'GitHubDesktop.exe')))
     .sort((x, y) => x.localeCompare(y, undefined, { numeric: true })).pop();
   const exe = path.join(local, 'GitHubDesktop', appDir, 'GitHubDesktop.exe');
-  spawn(exe, [`--remote-debugging-port=${PORT}`, '--remote-debugging-address=127.0.0.1'], { detached: true, stdio: 'ignore', env: cleanEnv }).unref();
+  const portFile = path.join(roaming, 'GitHub Desktop', 'DevToolsActivePort');
+  rmSync(portFile, { force: true });
+  spawn(exe, ['--remote-debugging-port=0', '--remote-debugging-address=127.0.0.1'], { detached: true, stdio: 'ignore', env: cleanEnv }).unref();
 
-  let page;
-  for (let i = 0; i < 30 && !page; i++) {
-    await sleep(1000);
-    try { page = (await (await fetch(`http://127.0.0.1:${PORT}/json`)).json()).find(p => p.type === 'page'); } catch {}  // nosemgrep: react-insecure-request -- the local Chrome DevTools port
+  // The debug port stays open only while this block runs: whatever happens, the debug instance is
+  // killed and GitHub Desktop is relaunched normally.
+  let result;
+  try {
+    let page;
+    for (let i = 0; i < 30 && !page; i++) {
+      await sleep(1000);
+      try {
+        const port = Number(readFileSync(portFile, 'utf8').split('\n')[0]);
+        page = (await (await fetch(`http://127.0.0.1:${port}/json`)).json()).find(p => p.type === 'page');  // nosemgrep: react-insecure-request -- the local Chrome DevTools port
+      } catch {}
+    }
+    if (!page) throw new Error('debug port never came up');
+    const ws = new WebSocket(page.webSocketDebuggerUrl);
+    await new Promise((res, rej) => { ws.onopen = res; ws.onerror = () => rej(new Error('debug socket failed')); });
+
+    const expr = `(${fn})(${fnArgs.map(a => JSON.stringify(a)).join(',')})`;
+    try {
+      result = await new Promise((res, rej) => {
+        ws.onmessage = e => {
+          const m = JSON.parse(e.data);
+          if (m.id !== 1) return;
+          m.result.exceptionDetails ? rej(new Error(JSON.stringify(m.result.exceptionDetails))) : res(JSON.parse(m.result.result.value));
+        };
+        ws.send(JSON.stringify({ id: 1, method: 'Runtime.evaluate', params: { expression: expr, awaitPromise: true, returnByValue: true } }));
+      });
+    } finally {
+      ws.close();
+    }
+  } finally {
+    kill();
+    await sleep(2500);
+    rmSync(portFile, { force: true });
+    spawn(path.join(local, 'GitHubDesktop', 'GitHubDesktop.exe'), [], { detached: true, stdio: 'ignore', env: cleanEnv }).unref();
+    console.log('GitHub Desktop relaunched. Restore from backup if needed:', backup);
   }
-  if (!page) { console.error('debug port never came up'); process.exit(1); }
-  const ws = new WebSocket(page.webSocketDebuggerUrl);
-  await new Promise(r => ws.onopen = r);
-
-  const expr = `(${fn})(${fnArgs.map(a => JSON.stringify(a)).join(',')})`;
-  const result = await new Promise((res, rej) => {
-    ws.onmessage = e => {
-      const m = JSON.parse(e.data);
-      if (m.id !== 1) return;
-      m.result.exceptionDetails ? rej(new Error(JSON.stringify(m.result.exceptionDetails))) : res(JSON.parse(m.result.result.value));
-    };
-    ws.send(JSON.stringify({ id: 1, method: 'Runtime.evaluate', params: { expression: expr, awaitPromise: true, returnByValue: true } }));
-  });
-  ws.close();
-  kill();
-  await sleep(2500);
-  spawn(path.join(local, 'GitHubDesktop', 'GitHubDesktop.exe'), [], { detached: true, stdio: 'ignore', env: cleanEnv }).unref();
-  console.log('GitHub Desktop relaunched. Restore from backup if needed:', backup);
   return result;
 }
 
