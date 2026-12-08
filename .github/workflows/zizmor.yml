@@ -2,9 +2,9 @@ name: Workflow security lint
 
 # Lints the caller's workflow files with zizmor: template injection, credential persistence, overscoped tokens,
 # unpinned actions, cache poisoning, impostor commits.
-# By default the findings are uploaded as SARIF to code scanning, which needs GitHub Advanced Security: public repos have
-# it, private ones on a personal plan do not. Those pass advanced-security: false, and the findings become annotations
-# and fail the job instead.
+# In a public repo the findings are uploaded as SARIF to code scanning, which needs GitHub Advanced Security: public repos
+# have it, private ones on a personal plan do not. In a private repo (or with advanced-security: false) the findings become
+# annotations and fail the job instead.
 # Caller (grant all three: a called job may not ask for more than its caller grants):
 #   jobs:
 #     zizmor:
@@ -13,13 +13,13 @@ name: Workflow security lint
 #         security-events: write  # uploads the SARIF
 #         actions: read           # lets the upload read this run's metadata (needed in private repos)
 #       uses: AardeYamz/infra-workflows/.github/workflows/zizmor.yml@<sha> # <tag>
-#       with:
-#         advanced-security: false  # private repos without code scanning
 on:
   workflow_call:
     inputs:
       advanced-security:
-        description: Upload SARIF to code scanning (true), or report the findings as annotations and fail (false).
+        description: >-
+          Upload SARIF to code scanning (true; public repos only), or report the findings as annotations and fail (false,
+          and always in a private repo).
         type: boolean
         default: true
       runs-on:
@@ -45,5 +45,5 @@ jobs:
           persist-credentials: false
       - uses: zizmorcore/zizmor-action@1b4550e929643b8b26a62303c6bd64814271a4f1 # v0.9.2
         with:
-          advanced-security: ${{ inputs.advanced-security }}
-          annotations: ${{ !inputs.advanced-security }}
+          advanced-security: ${{ (inputs.advanced-security && github.event.repository.visibility == 'public') }}
+          annotations: ${{ !(inputs.advanced-security && github.event.repository.visibility == 'public') }}
