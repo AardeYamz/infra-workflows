@@ -22,7 +22,7 @@ name: CI
 #     ci:
 #       permissions:
 #         contents: read
-#         pull-requests: read     # lists a PR's changed files
+#         pull-requests: write    # lists a PR's changed files; the branch limit comments
 #         security-events: write  # zizmor and CodeQL upload SARIF
 #         actions: read
 #       uses: AardeYamz/infra-workflows/.github/workflows/ci.yml@<sha> # <tag>
@@ -43,9 +43,14 @@ name: CI
 # Check names are `ci / <job>` (e.g. `ci / test`, `ci / lint`). Leave `test` empty for a repo with no tests.
 #
 # Branch limit: `branch-limit: true` adds `ci / Branch limit` on pull requests, which fails while the repo has more than
-# `max-branches` branches (the PR's own not counted; see branch-limit.yml). It deletes nothing and does not comment: for the
-# comment saying which branches to delete, add branch-limit-broker.yml with `workflows: [CI]` (see its header). Push runs
-# skip it, which the gate counts as passed. It replaces a separate branch-limit.yml caller.
+# `max-branches` branches (the PR's own not counted; see branch-limit.yml). It deletes nothing. Over the limit it comments on
+# the PR as github-actions[bot] how many over and which branches to delete (one comment, updated each run; a PR whose token
+# cannot write, from Dependabot or a fork, only gets a warning in the log). Push runs skip it, which the gate counts as
+# passed. It replaces separate branch-limit.yml and branch-limit-broker.yml callers.
+#
+# The caller's `ci` job must grant `pull-requests: write` (the branch limit job asks for it, and GitHub refuses to start a
+# run whose called job asks for more than its caller grants, even with `branch-limit` off). No other job gets it, and the
+# branch limit job runs no code from the PR: it calls the API only.
 #
 # Gate: the last job, `ci / gate`, waits for every other job and fails unless every required one succeeded, so a repo can
 # require the single check `ci / gate` and never merge with a job unfinished, failed, cancelled or silently skipped.
@@ -552,7 +557,7 @@ jobs:
   # Does this change need the checks? In a pull request, the tests unless every changed file is docs-only. On a push to
   # the default branch, neither lint nor tests when it is a merge that only moved pinned `uses:` versions and its exact
   # files already passed this workflow on the pull request. Anything else, or a failed lookup, runs everything.
-  # Counts only: the comment saying which branches to delete comes from branch-limit-broker.yml as the automation App.
+  # No checkout: it runs no code from the PR, so the write token (for the comment) cannot be used by it.
   branch-limit:
     name: Branch limit
     if: inputs.branch-limit && github.event_name == 'pull_request'
@@ -560,7 +565,7 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: read
-      pull-requests: read   # finds the PR's own branch
+      pull-requests: write   # finds the PR's own branch; comments which branches to delete
     steps:
       # `$/` is this repo at the commit of this file, not the caller's checkout.
       - uses: $/branch-limit
@@ -568,7 +573,7 @@ jobs:
           max-branches: ${{ inputs.max-branches }}
           pr-number: ${{ github.event.pull_request.number }}
           token: ${{ github.token }}
-          comment: 'false'
+          comment: 'true'
 
   changes:
     # A push is only looked at when skipping is allowed: code scanning needs an analysis of every default-branch commit.
