@@ -319,3 +319,59 @@ class ProjectsCliTest(unittest.TestCase):
         self.assertTrue(a.apply and a.project == "2,5" and a.owner == "x")
         with self.assertRaises(SystemExit):
             p.parse_args([])
+
+
+class MergeDefaultRaceTest(unittest.TestCase):
+    def test_retries_once_when_the_branch_moves_during_the_push(self):
+        import repos
+        env = dict(os.environ, GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@x", GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@x")
+
+        def run(cwd, *a):
+            subprocess.run(["git", *a], cwd=cwd, env=env, check=True, capture_output=True)
+
+        def commit(cwd, name):
+            open(os.path.join(cwd, name), "w").write(name)
+            run(cwd, "add", name)
+            run(cwd, "commit", "-qm", name)
+
+        with tempfile.TemporaryDirectory() as d:
+            remote, work, other = (os.path.join(d, n) for n in ("remote.git", "work", "other"))
+            run(d, "init", "-q", "--bare", "-b", "main", remote)
+            run(d, "clone", "-q", remote, work)
+            commit(work, "a")
+            run(work, "push", "-q", "origin", "HEAD:main")
+            run(work, "checkout", "-q", "-b", "feat")
+            commit(work, "f")
+            run(work, "push", "-q", "origin", "feat")
+            run(work, "checkout", "-q", "main")
+            commit(work, "m")
+            run(work, "push", "-q", "origin", "main")
+            run(work, "fetch", "-q", "origin")
+            run(d, "clone", "-q", "-b", "feat", remote, other)
+
+            real, calls = repos.git, []
+            saved = {k: os.environ.get(k) for k in env}
+            os.environ.update(env)
+
+            def racing(repo, *a):
+                if a[:1] == ("push",) and not calls:
+                    calls.append(1)
+                    commit(other, "x")  # someone else pushes to the branch first
+                    run(other, "push", "-q", "origin", "feat")
+                return real(repo, *a)
+
+            repos.git = racing
+            try:
+                self.assertEqual(repos.merge_default(work, "main", "feat", [], True, "t"), "updated")
+            finally:
+                repos.git = real
+                for k, v in saved.items():
+                    os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
+            run(work, "fetch", "-q", "origin")
+            names = subprocess.run(["git", "ls-tree", "--name-only", "origin/feat"], cwd=work, capture_output=True, text=True).stdout.split()
+            self.assertEqual(sorted(names), ["a", "f", "m", "x"])
+
+    def test_push_reason_skips_the_url_line(self):
+        import repos
+        err = "To https://x/y.git\n ! [rejected]        HEAD -> b (fetch first)\nerror: failed to push\n"
+        self.assertIn("rejected", repos.push_reason(err))
