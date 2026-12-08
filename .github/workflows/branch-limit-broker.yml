@@ -7,16 +7,17 @@ name: Branch limit comment (broker)
 # Token: grant `pr-comment` from the token broker (AardeYamz/infra-token-broker: Pull requests write on this repo, from this
 # file on main only). Without one it comments as github-actions[bot] with GITHUB_TOKEN.
 #
-# Caller, next to the Branch limit caller (which sets `comment: false`):
+# Caller, next to the workflow that runs the check: CI when ci.yml has `branch-limit: true`, else the Branch limit caller
+# (which sets `comment: false`). A cancelled run was replaced by a newer commit's, which comments instead.
 #   name: Branch limit comment
 #   on: # zizmor: ignore[dangerous-triggers]
 #     workflow_run:
-#       workflows: [Branch limit]
+#       workflows: [CI]
 #       types: [completed]
 #   permissions: {}
 #   jobs:
 #     comment:
-#       if: github.event.workflow_run.event == 'pull_request'
+#       if: github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.conclusion != 'cancelled'
 #       permissions:
 #         contents: read
 #         pull-requests: write   # comments, when the broker gives no token

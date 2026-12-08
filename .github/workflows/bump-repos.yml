@@ -6,7 +6,8 @@ name: Bump repos
 #
 # With `auto-merge: true` the job then waits for the workflow runs on the head commit it opened (polled every 30 seconds
 # through the API, so no consumer runner is held) and merges once every run has finished green; a failed or cancelled run
-# leaves the PR open and fails this job. Just before merging it comments on the PR with the runs that passed and the commit
+# leaves the PR open and fails this job, unless a newer commit has replaced the one that ran (a push to the PR cancels its
+# older runs): that is logged as a warning and the job waits for the new commit's runs instead. Just before merging it comments on the PR with the runs that passed and the commit
 # tested (once per commit; a comment that cannot be posted is only a warning). "Green" needs at least one successful run and the same all-green result on two
 # polls in a row, 15 seconds apart, so a snapshot taken before the consumer's CI has queued is not mistaken for success. Checks that other apps post
 # without a workflow run are not seen. The merge uses the App token, so the consumer's push workflows (deploys) run as usual.
@@ -225,6 +226,15 @@ jobs:
             ci=$(ci_state "$sha" 2>"$RUNNER_TEMP/api.err") || { api_error; continue; }
             verdict=${ci%%$'\n'*}
             if [ "$verdict" = fail ]; then
+              # A push to the PR (such as main merged in) cancels the runs on the old head (the callers' concurrency
+              # groups). Log what did not pass on that commit and wait for the new commit's runs instead of giving up.
+              read -r _ now < <(pr_info 2>"$RUNNER_TEMP/api.err" || true)
+              if [ -n "${now:-}" ] && [ "$now" != "$sha" ]; then
+                echo "::warning::$REPO#$PR: runs on $sha did not pass, but $now replaced it; waiting for that commit's runs."
+                echo "${ci#*$'\n'}"
+                green_sha=''
+                continue
+              fi
               echo "::error::$REPO#$PR: a workflow run failed; leaving the PR open for review."
               echo "${ci#*$'\n'}"
               exit 1
