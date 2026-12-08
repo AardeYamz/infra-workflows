@@ -1,6 +1,6 @@
 # How a change goes through CI
 
-From a push to a deploy, what each step checks, and which jobs may write. The diagram source is [`pipeline.d2`](pipeline.d2); after editing it run `d2 --layout elk --pad 20 docs/pipeline.d2 docs/pipeline.svg` and commit both.
+From a push to a deploy, what each step checks, and which jobs may write. The diagram source is [`pipeline.d2`](pipeline.d2). Each numbered dotted box in the diagram is the step of the same number below. After editing it run `d2 --layout elk --pad 20 docs/pipeline.d2 docs/pipeline.svg` and commit both.
 
 ![The CI pipeline, from PR to deploy](pipeline.svg)
 
