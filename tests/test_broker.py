@@ -99,6 +99,28 @@ class RetryBrokerTest(BrokerTest):
         self.assertEqual(len(self.rerun("2").calls), 1)
 
 
+class RetryCheckTest(BrokerTest):
+    """retry-check, the wait-and-decide action that retry-failed.yml and retry-broker.yml share."""
+
+    def check(self, current="1", only_infra="true"):
+        return self.run_fake(action_script("retry-check"), GH_TOKEN="own", GH_REPO="o/r", RUN_ID="7", ATTEMPT="1", NAME="CI",
+                             MAX="3", DELAY="0", MAX_DELAY="0", ONLY_INFRA=only_infra, CURRENT=current)
+
+    def test_leaves_a_newer_attempt_alone(self):
+        r = self.check(current="2")
+        self.assertEqual((r.returncode, r.read["GITHUB_OUTPUT"]), (0, "rerun=false\n"), r.stderr)
+
+    def test_reruns_every_failure_without_only_infra(self):
+        r = self.check(only_infra="false")
+        self.assertEqual((r.returncode, r.read["GITHUB_OUTPUT"]), (0, "rerun=true\n"), r.stderr)
+
+    def test_a_real_failure_is_not_rerun(self):
+        # No failed job carries a lost-runner sign (the stand-in gh lists none), so nothing is re-run.
+        r = self.check()
+        self.assertEqual((r.returncode, r.read["GITHUB_OUTPUT"]), (0, "rerun=false\n"), r.stderr)
+        self.assertTrue(all(c[0] == "token=own" for c in r.calls))
+
+
 class PreviewDispatchBrokerTest(BrokerTest):
     def dispatch(self, **env):
         return self.run_named("preview-dispatch-broker.yml", "Dispatch the deploy on the default branch", GH_TOKEN="own",

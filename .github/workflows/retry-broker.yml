@@ -1,20 +1,28 @@
 name: Retry failed runs (broker)
 
-# Re-runs a run's failed jobs with an App token from the token broker, so that the re-run's end starts `workflow_run` workflows
-# (GitHub starts none for runs a GITHUB_TOKEN started). retry-failed.yml decides; this only re-runs. Without a token from the
-# broker it uses GITHUB_TOKEN, as retry-failed.yml does. A separate file because a called job that asks for `id-token: write`
-# fails at startup in every caller that does not grant it; the broker's policy lists this file's path.
+# Re-runs a failed run's failed jobs with an App token from the token broker, so that the re-run's end starts `workflow_run`
+# workflows (GitHub starts none for runs a GITHUB_TOKEN started). One job: it waits with backoff and decides as retry-failed.yml
+# does (the shared retry-check action: by default only when a job was lost with its runner), then asks the broker and re-runs.
+# Without a token from the broker it uses GITHUB_TOKEN. A separate file from retry-failed.yml because a called job that asks for
+# `id-token: write` fails at startup in every caller that does not grant it; the broker's policy lists this file's path.
 #
-# Caller, next to its retry job (which then has `rerun: false`):
-#   rerun:
-#     needs: retry
-#     if: needs.retry.outputs.rerun == 'true'
-#     permissions:
-#       actions: write    # re-runs the failed jobs, when the broker gives no token
-#       id-token: write   # proves to the broker which repo and workflow this is
-#     uses: AardeYamz/infra-workflows/.github/workflows/retry-broker.yml@<sha> # <tag>
-#     with:
-#       broker-url: ${{ vars.BROKER_URL }}
+# Caller (the whole retry workflow; it replaces a retry-failed.yml job plus a `rerun` job):
+#   name: Retry failed runs
+#   on: # zizmor: ignore[dangerous-triggers]
+#     workflow_run:
+#       workflows: [CI, PR previews]
+#       types: [completed]
+#   permissions: {}
+#   jobs:
+#     retry:
+#       permissions:
+#         actions: write    # reads the failed jobs; re-runs them when the broker gives no token
+#         id-token: write   # proves to the broker which repo and workflow this is
+#       uses: AardeYamz/infra-workflows/.github/workflows/retry-broker.yml@<sha> # <tag>
+#       with:
+#         broker-url: ${{ vars.BROKER_URL }}
+#
+# `check: false` keeps the older two-job shape (a retry-failed.yml job with `rerun: false` decides, and this only re-runs).
 on:
   workflow_call:
     inputs:
@@ -22,6 +30,26 @@ on:
         description: The broker's token address. Empty uses GITHUB_TOKEN.
         type: string
         default: ''
+      check:
+        description: Wait and decide here (true). False only re-runs, for a caller whose retry-failed.yml job already decided.
+        type: boolean
+        default: true
+      max-attempts:
+        description: Total attempts, the first included. 3 means the original run plus up to two re-runs.
+        type: number
+        default: 3
+      delay-seconds:
+        description: Wait before the first re-run; it doubles with each attempt (30, 60, 120, ...).
+        type: number
+        default: 30
+      max-delay-seconds:
+        description: Upper bound on the wait (at most 1800).
+        type: number
+        default: 600
+      only-infra:
+        description: Re-run only when a failed job was lost with its runner. False re-runs every failure.
+        type: boolean
+        default: true
       runs-on:
         description: Runner label. Empty means the caller's vars.RUNNER, else ubuntu-26.04.
         type: string
@@ -35,14 +63,27 @@ jobs:
       github.event_name == 'workflow_run'
       && github.event.workflow_run.conclusion == 'failure'
       && github.event.workflow_run.head_repository.full_name == github.repository
+      && (!inputs.check || github.event.workflow_run.run_attempt < inputs.max-attempts)
     runs-on: ${{ inputs.runs-on || vars.RUNNER || 'ubuntu-26.04' }}
-    timeout-minutes: 5
+    timeout-minutes: 40   # covers the longest allowed wait (30 minutes) plus the re-run
     permissions:
       actions: write
       id-token: write
     steps:
       # `$/` is this repo at the commit of this file, not the caller's checkout.
+      - id: check
+        if: inputs.check
+        uses: $/retry-check
+        with:
+          max-attempts: ${{ inputs.max-attempts }}
+          delay-seconds: ${{ inputs.delay-seconds }}
+          max-delay-seconds: ${{ inputs.max-delay-seconds }}
+          only-infra: ${{ inputs.only-infra }}
+          token: ${{ github.token }}
+
+      # Asks only once a re-run is decided, so the one-hour token is fresh and a real failure costs the broker nothing.
       - id: broker
+        if: ${{ !inputs.check || steps.check.outputs.rerun == 'true' }}
         uses: $/broker-token
         with:
           url: ${{ inputs.broker-url }}
@@ -50,13 +91,14 @@ jobs:
           fallback-token: ${{ github.token }}
 
       - name: Re-run the failed jobs
+        if: ${{ !inputs.check || steps.check.outputs.rerun == 'true' }}
         env:
           GH_TOKEN: ${{ steps.broker.outputs.token }}
           GH_REPO: ${{ github.repository }}
           RUN_ID: ${{ github.event.workflow_run.id }}
           ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
         run: |
-          # Someone may have re-run it since retry-failed.yml looked.
+          # Someone may have re-run it since the check looked.
           current=$(gh api "repos/$GH_REPO/actions/runs/$RUN_ID" --jq .run_attempt)
           if [ "$current" != "$ATTEMPT" ]; then echo "run is already on attempt $current; nothing to do"; exit 0; fi
           gh api -X POST "repos/$GH_REPO/actions/runs/$RUN_ID/rerun-failed-jobs" --silent
