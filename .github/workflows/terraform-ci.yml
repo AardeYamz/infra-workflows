@@ -97,8 +97,24 @@ jobs:
       cloudflare-api-token: ${{ secrets.cloudflare-plan-api-token }}
       github-token: ${{ secrets.github-plan-token }}
 
+  # Level the copy before OpenTofu plans main, so its plan is a real test of the fallback.
+  mirror:
+    needs: engine
+    if: needs.engine.outputs.engine == 'terraform' && github.event_name != 'pull_request'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/terraform-mirror.yml
+    with:
+      directory: ${{ inputs.directory }}
+      state-directory: ${{ inputs.state-directory }}
+    secrets:
+      tf-api-token: ${{ secrets.tf-api-token }}
+      state-passphrase: ${{ secrets.state-passphrase }}
+
   apply:
-    needs: [engine, lint]
+    needs: [engine, lint, mirror]
+    # A failed or skipped copy must not hold back HCP's release.
+    if: ${{ !cancelled() && needs.engine.result == 'success' && needs.lint.result == 'success' }}
     permissions:
       contents: write # the tf-* tag; the OpenTofu jobs take only what they declare
       actions: read

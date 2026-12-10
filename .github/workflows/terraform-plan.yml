@@ -1,6 +1,7 @@
 name: Terraform plan
 
-# A pull request's plan as one comment, emails redacted. Only the job of `engine` runs:
+# A pull request's plan as one comment, emails redacted. OpenTofu plans every time, so the fallback is proven on each PR;
+# HCP plans too while it is the engine:
 #   terraform   a speculative plan in HCP Terraform
 #   tofu        OpenTofu against the state on the runner, unlocked, with read-only tokens (https://github.com/AardeYamz/infra-dns/blob/main/docs/opentofu-setup.md)
 on:
@@ -180,7 +181,7 @@ jobs:
 
   tofu:
     name: OpenTofu
-    if: inputs.engine == 'tofu' && (github.event_name == 'pull_request')
+    if: github.event_name == 'pull_request'
     runs-on: ${{ inputs.runs-on || vars.RUNNER || 'ubuntu-26.04' }}
     permissions:
       contents: read

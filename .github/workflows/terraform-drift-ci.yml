@@ -24,6 +24,10 @@ on:
         description: Folder on the runner that holds the fallback state.
         type: string
         default: /state
+      check:
+        description: false only copies HCP's state (the caller's hourly schedule).
+        type: boolean
+        default: true
       broker-targets:
         description: JSON array of the repos whose Actions variables the root manages. Set, the fallback's GitHub provider gets an App token from vars.BROKER_URL.
         type: string
@@ -54,8 +58,22 @@ jobs:
     secrets:
       tf-api-token: ${{ secrets.tf-api-token }}
 
-  drift:
+  mirror:
     needs: engine
+    if: needs.engine.outputs.engine == 'terraform'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/terraform-mirror.yml
+    with:
+      directory: ${{ inputs.directory }}
+      state-directory: ${{ inputs.state-directory }}
+    secrets:
+      tf-api-token: ${{ secrets.tf-api-token }}
+      state-passphrase: ${{ secrets.state-passphrase }}
+
+  drift:
+    needs: [engine, mirror]
+    if: ${{ inputs.check && !cancelled() && needs.engine.result == 'success' }}
     permissions:
       contents: read
       issues: write
