@@ -1,0 +1,109 @@
+name: Version bump and tag (broker)
+
+# Keeps a Cargo package's version rule: tags the default branch's new version vX.Y.Z (GITHUB_TOKEN), then commits the next
+# minor version on each open PR that changes code or dependencies, Dependabot's included, merging the default branch into
+# a stale one first (version-bump/version.sh). The bump is pushed with a one-hour App token from the token broker
+# (AardeYamz/infra-token-broker, grant `version-bump`: Contents, Workflows and Pull requests write on this repo, from this
+# file on main only), so the push starts the PR's checks. Without that token it bumps nothing.
+#
+# It runs from `workflow_run`, so main's copy of everything decides and nothing from a PR is run. Merges made with
+# GITHUB_TOKEN start no `push` run, so list the auto-merge workflow too: its end is what tags those.
+#
+# Pair it with the check in the caller's required CI job, on a checkout with `fetch-depth: 2`:
+#   - if: github.event_name == 'pull_request'
+#     uses: AardeYamz/infra-workflows/version-bump@<sha> # <tag>
+#     with: {mode: check, manifest: Cargo.toml, lock: Cargo.lock, code-paths: ^src/}
+#
+# Caller:
+#   on: # zizmor: ignore[dangerous-triggers]
+#     workflow_run:
+#       workflows: [CI, Dependabot auto-merge]
+#       types: [requested, completed]
+#   concurrency:
+#     group: version-bump
+#     cancel-in-progress: false
+#   permissions: {}
+#   jobs:
+#     version:
+#       permissions:
+#         contents: write    # pushes the tags
+#         pull-requests: read
+#         id-token: write    # proves to the broker which repo and workflow this is
+#       uses: AardeYamz/infra-workflows/.github/workflows/version-bump-broker.yml@<sha> # <tag>
+#       with:
+#         broker-url: ${{ vars.BROKER_URL }}
+#         manifest: Cargo.toml
+#         lock: Cargo.lock
+#         code-paths: ^src/
+on:
+  workflow_call:
+    inputs:
+      broker-url:
+        description: The broker's token address. Empty tags but bumps nothing.
+        type: string
+        default: ''
+      manifest:
+        description: The Cargo.toml that holds the version.
+        type: string
+        default: Cargo.toml
+      lock:
+        description: Its Cargo.lock.
+        type: string
+        default: Cargo.lock
+      code-paths:
+        description: Extended regex of the files whose change needs a bump. Dependabot PRs and Cargo dependency changes always do.
+        type: string
+        default: ^src/
+      runs-on:
+        description: Runner label. Empty means the caller's vars.RUNNER, else ubuntu-26.04.
+        type: string
+        default: ''
+
+permissions: {}
+
+jobs:
+  version:
+    runs-on: ${{ inputs.runs-on || vars.RUNNER || 'ubuntu-26.04' }}
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: read
+      id-token: write
+    steps:
+      # The default branch, never a PR's code.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      # `$/` is this repo at the commit of this file, not the caller's checkout.
+      - name: Tag the new version
+        uses: $/version-bump
+        with:
+          mode: tag
+          manifest: ${{ inputs.manifest }}
+          lock: ${{ inputs.lock }}
+          code-paths: ${{ inputs.code-paths }}
+          token: ${{ github.token }}
+
+      - id: broker
+        uses: $/broker-token
+        with:
+          url: ${{ inputs.broker-url }}
+          grant: version-bump
+          fallback-token: ${{ github.token }}
+
+      - name: No token from the broker
+        if: steps.broker.outputs.source != 'broker'
+        run: echo "::warning::No token from the broker; no PR was bumped."
+
+      - name: Bump open PRs
+        if: steps.broker.outputs.source == 'broker'
+        uses: $/version-bump
+        with:
+          mode: bump
+          manifest: ${{ inputs.manifest }}
+          lock: ${{ inputs.lock }}
+          code-paths: ${{ inputs.code-paths }}
+          token: ${{ steps.broker.outputs.token }}
