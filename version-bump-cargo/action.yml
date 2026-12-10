@@ -1,0 +1,40 @@
+name: Cargo version bump
+description: >-
+  `check` fails a pull request that changes code or dependencies without raising the package's version, `bump` commits the
+  next minor version on each open PR that needs it, and `tag` tags the default branch's version commits
+  (../version-bump/version.sh).
+
+inputs:
+  mode:
+    description: check, bump or tag. Each needs its own checkout, see version.sh.
+    required: true
+  manifest:
+    description: The Cargo.toml that holds the version. Empty means Cargo.toml.
+    default: ''
+  lock:
+    description: Its Cargo.lock, if committed. Empty means Cargo.lock.
+    default: ''
+  code-paths:
+    description: Extended regex of the files whose change needs a bump (empty means ^src/). Dependabot PRs and dependency changes always do.
+    default: ''
+  token:
+    description: For bump and tag, the token that pushes. A bump needs an App token, so the push starts the PR's checks.
+    default: ''
+
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        MODE: ${{ inputs.mode }}
+        MANIFEST: ${{ inputs.manifest || 'Cargo.toml' }}
+        LOCK: ${{ inputs.lock || 'Cargo.lock' }}
+        CODE_PATHS: ${{ inputs.code-paths || '^src/' }}
+        GH_TOKEN: ${{ inputs.token }}
+        GH_REPO: ${{ github.repository }}
+        BASE: ${{ github.event.repository.default_branch }}
+        PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+        ADAPTER: ${{ github.action_path }}/adapter.sh
+        # The whole repository is downloaded with the action, so the shared half sits beside it.
+        SCRIPT: ${{ github.action_path }}/../version-bump/run.sh
+      run: bash "$SCRIPT" "$MODE"

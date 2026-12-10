@@ -1,0 +1,158 @@
+name: Version bump and tag (broker)
+
+# Keeps a package's version rule (Cargo, npm or Python): tags the default branch's new version vX.Y.Z (GITHUB_TOKEN), then commits the next
+# minor version on each open PR that changes code or dependencies, Dependabot's included, merging the default branch into
+# a stale one first (version-bump/version.sh, through version-bump-<language>). The bump is pushed with a one-hour App token from the token broker
+# (AardeYamz/infra-token-broker, grant `version-bump`: Contents, Workflows and Pull requests write on this repo, from this
+# file on main only), so the push starts the PR's checks. Without that token it bumps nothing.
+#
+# It runs from `workflow_run`, so main's copy of everything decides and nothing from a PR is run. Merges made with
+# GITHUB_TOKEN start no `push` run, so list the auto-merge workflow too: its end is what tags those.
+#
+# Pair it with the check in the caller's required CI job, on a checkout with `fetch-depth: 2`:
+#   - if: github.event_name == 'pull_request'
+#     uses: AardeYamz/infra-workflows/version-bump-cargo@<sha> # <tag>   (or -npm, -python)
+#     with: {mode: check}
+#
+# Caller:
+#   on: # zizmor: ignore[dangerous-triggers]
+#     workflow_run:
+#       workflows: [CI, Dependabot auto-merge]
+#       types: [requested, completed]
+#   concurrency:
+#     group: version-bump
+#     cancel-in-progress: false
+#   permissions: {}
+#   jobs:
+#     version:
+#       permissions:
+#         contents: write    # pushes the tags
+#         pull-requests: read
+#         id-token: write    # proves to the broker which repo and workflow this is
+#       uses: AardeYamz/infra-workflows/.github/workflows/version-bump-broker.yml@<sha> # <tag>
+#       with:
+#         broker-url: ${{ vars.BROKER_URL }}
+#         language: cargo
+on:
+  workflow_call:
+    inputs:
+      broker-url:
+        description: The broker's token address. Empty tags but bumps nothing.
+        type: string
+        default: ''
+      language:
+        description: 'cargo, npm or python: which version-bump-<language> action reads and writes the version.'
+        type: string
+        required: true
+      manifest:
+        description: The file that holds the version. Empty means Cargo.toml, package.json or pyproject.toml.
+        type: string
+        default: ''
+      lock:
+        description: Its lock file, if committed. Empty means Cargo.lock, package-lock.json or uv.lock.
+        type: string
+        default: ''
+      code-paths:
+        description: Extended regex of the files whose change needs a bump (empty means ^src/). Dependabot PRs and dependency changes always do.
+        type: string
+        default: ''
+      runs-on:
+        description: Runner label. Empty means the caller's vars.RUNNER, else ubuntu-26.04.
+        type: string
+        default: ''
+
+permissions: {}
+
+jobs:
+  version:
+    runs-on: ${{ inputs.runs-on || vars.RUNNER || 'ubuntu-26.04' }}
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: read
+      id-token: write
+    steps:
+      # The default branch, never a PR's code.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Unknown language
+        if: inputs.language != 'cargo' && inputs.language != 'npm' && inputs.language != 'python'
+        run: |
+          echo "::error::The input language must be cargo, npm or python"
+          exit 1
+
+      # `$/` is this repo at the commit of this file, not the caller's checkout.
+      - name: Tag the new version (Cargo)
+        if: inputs.language == 'cargo'
+        uses: $/version-bump-cargo
+        with:
+          mode: tag
+          manifest: ${{ inputs.manifest }}
+          lock: ${{ inputs.lock }}
+          code-paths: ${{ inputs.code-paths }}
+          token: ${{ github.token }}
+
+      - name: Tag the new version (npm)
+        if: inputs.language == 'npm'
+        uses: $/version-bump-npm
+        with:
+          mode: tag
+          manifest: ${{ inputs.manifest }}
+          lock: ${{ inputs.lock }}
+          code-paths: ${{ inputs.code-paths }}
+          token: ${{ github.token }}
+
+      - name: Tag the new version (Python)
+        if: inputs.language == 'python'
+        uses: $/version-bump-python
+        with:
+          mode: tag
+          manifest: ${{ inputs.manifest }}
+          lock: ${{ inputs.lock }}
+          code-paths: ${{ inputs.code-paths }}
+          token: ${{ github.token }}
+
+      - id: broker
+        uses: $/broker-token
+        with:
+          url: ${{ inputs.broker-url }}
+          grant: version-bump
+          fallback-token: ${{ github.token }}
+
+      - name: No token from the broker
+        if: steps.broker.outputs.source != 'broker'
+        run: echo "::warning::No token from the broker; no PR was bumped."
+
+      - name: Bump open PRs (Cargo)
+        if: steps.broker.outputs.source == 'broker' && inputs.language == 'cargo'
+        uses: $/version-bump-cargo
+        with:
+          mode: bump
+          manifest: ${{ inputs.manifest }}
+          lock: ${{ inputs.lock }}
+          code-paths: ${{ inputs.code-paths }}
+          token: ${{ steps.broker.outputs.token }}
+
+      - name: Bump open PRs (npm)
+        if: steps.broker.outputs.source == 'broker' && inputs.language == 'npm'
+        uses: $/version-bump-npm
+        with:
+          mode: bump
+          manifest: ${{ inputs.manifest }}
+          lock: ${{ inputs.lock }}
+          code-paths: ${{ inputs.code-paths }}
+          token: ${{ steps.broker.outputs.token }}
+
+      - name: Bump open PRs (Python)
+        if: steps.broker.outputs.source == 'broker' && inputs.language == 'python'
+        uses: $/version-bump-python
+        with:
+          mode: bump
+          manifest: ${{ inputs.manifest }}
+          lock: ${{ inputs.lock }}
+          code-paths: ${{ inputs.code-paths }}
+          token: ${{ steps.broker.outputs.token }}
