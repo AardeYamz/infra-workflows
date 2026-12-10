@@ -1,25 +1,29 @@
 #!/usr/bin/env bash
-# Keeps a Cargo package's minor version moving: every PR that changes code, and every Dependabot PR, bumps it, and the
-# commit that lands on the default branch is tagged vX.Y.Z. Run from a checkout of the repo.
+# The language-independent half of the version rule: every PR that changes code or dependencies, and every Dependabot PR,
+# bumps the package's minor version, and the commit that lands on the default branch is tagged vX.Y.Z. Run from a checkout
+# of the repo, through a version-bump-<language> action (run.sh).
 #
 #   version.sh check   on a pull_request checkout of the merge commit (fetch-depth 2): fails when a bump is due and missing
 #   version.sh bump    on the default branch with full history: commits the bump on each open PR that needs one
 #   version.sh tag     on the default branch with full history: tags the commits that raised the version
 #
-# Env: MANIFEST, LOCK (paths), CODE_PATHS (extended regex of the files that count as code); check also PR_AUTHOR;
-# bump also GH_TOKEN, GH_REPO, BASE. Nothing from a PR is ever run: its files are only read and diffed.
+# Env: ADAPTER (the language's adapter.sh), MANIFEST, LOCK (paths; the lock file may not exist), CODE_PATHS (extended
+# regex of the files that count as code); check also PR_AUTHOR; bump also GH_TOKEN, GH_REPO, BASE. Nothing from a PR is
+# ever run: its files are only read and diffed.
+#
+# An adapter defines, each reading a file's text on stdin:
+#   package_name                                the package's name, from the manifest
+#   package_version                             its version, from the manifest
+#   with_version manifest|lock <version> <name> the same file with the package's own version replaced
 set -euo pipefail
 
 MANIFEST=${MANIFEST:?} LOCK=${LOCK:?} CODE_PATHS=${CODE_PATHS:?}
-
-# The [package] value of $1 (name or version) in the manifest text on stdin.
-package_field() {
-  awk -v key="$1" '/^\[/ { p = $0 == "[package]" } p && $1 == key { gsub(/"/, "", $3); print $3; exit }'
-}
+# shellcheck source=/dev/null
+. "${ADAPTER:?}"
 
 version_at() {  # <rev>
   local v
-  v=$(git show "$1:$MANIFEST" | tr -d '\r' | package_field version)
+  v=$(git show "$1:$MANIFEST" | tr -d '\r' | package_version)
   [[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::No plain x.y.z version in $MANIFEST at $1" >&2; return 1; }
   echo "$v"
 }
@@ -41,21 +45,22 @@ next_minor() {
 
 # The manifest or lock file at a rev, with the package's own version blanked, so that a version bump alone is no change.
 unversioned() {  # <rev> <file> <package>
-  git show "$1:$2" 2>/dev/null | tr -d '\r' | awk -v lock="$([ "$2" = "$LOCK" ] && echo 1)" -v name="\"$3\"" '
-    /^\[/ { p = $0 == "[package]" }
-    lock && $1 == "name" { mine = $3 == name; print; next }
-    $1 == "version" && (lock ? mine : p) { print "version = *"; next }
-    { print }'
+  local kind=manifest
+  [ "$2" != "$LOCK" ] || kind=lock
+  git show "$1:$2" 2>/dev/null | tr -d '\r' | with_version "$kind" '*' "$3"
 }
 
 # Is a bump due for the changes between two revs? Every Dependabot PR counts, whatever it touches.
 needs_bump() {  # <from> <to> <author>
   [ "$3" != "dependabot[bot]" ] || return 0
-  local file package
-  package=$(git show "$2:$MANIFEST" | tr -d '\r' | package_field name)
+  local file package before after
+  package=$(git show "$2:$MANIFEST" | tr -d '\r' | package_name)
   while IFS= read -r file; do
     if [ "$file" = "$MANIFEST" ] || [ "$file" = "$LOCK" ]; then
-      [ "$(unversioned "$1" "$file" "$package")" = "$(unversioned "$2" "$file" "$package")" ] || return 0
+      # A file that was added, removed or cannot be parsed counts as a change.
+      before=$(unversioned "$1" "$file" "$package") || return 0
+      after=$(unversioned "$2" "$file" "$package") || return 0
+      [ "$before" = "$after" ] || return 0
     elif grep -qE "$CODE_PATHS" <<< "$file"; then
       return 0
     fi
@@ -63,24 +68,26 @@ needs_bump() {  # <from> <to> <author>
   return 1
 }
 
-set_version() {  # <version>: in the working tree
-  local f package
-  # A PR could make either file a link to somewhere else on the runner.
-  for f in "$MANIFEST" "$LOCK"; do
-    [ -f "$f" ] && [ ! -L "$f" ] || { echo "::warning::$f is not a plain file"; return 1; }
-  done
-  package=$(tr -d '\r' < "$MANIFEST" | package_field name)
-  awk -v v="$1" '/^\[/ { p = /^\[package\]/ } p && /^version *=/ { sub(/"[^"]*"/, "\"" v "\"") } { print }' "$MANIFEST" > "$MANIFEST.new"
-  cat "$MANIFEST.new" > "$MANIFEST" && rm "$MANIFEST.new"
-  awk -v v="$1" -v name="\"$package\"" '/^name *=/ { mine = $3; sub(/\r$/, "", mine); mine = mine == name }
-    mine && /^version *=/ { sub(/"[^"]*"/, "\"" v "\""); mine = 0 } { print }' "$LOCK" > "$LOCK.new"
-  cat "$LOCK.new" > "$LOCK" && rm "$LOCK.new"
+plain_file() {  # a PR could make the manifest or lock file a link to somewhere else on the runner
+  [ -f "$1" ] && [ ! -L "$1" ] || { echo "::warning::$1 is not a plain file"; return 1; }
 }
 
+rewrite() {  # <manifest|lock> <file> <version> <package>
+  with_version "$1" "$3" "$4" < "$2" > "$2.new" && cat "$2.new" > "$2" && rm "$2.new"
+}
+
+# Writes the version into the working tree and commits it.
 commit_version() {  # <version>
-  set_version "$1" || return 1
-  git diff --quiet -- "$MANIFEST" "$LOCK" ||
-    git commit --quiet -m "Bump version to $1" -m "[dependabot skip]" -- "$MANIFEST" "$LOCK"
+  local package files=("$MANIFEST")
+  plain_file "$MANIFEST" || return 1
+  package=$(tr -d '\r' < "$MANIFEST" | package_name)
+  rewrite manifest "$MANIFEST" "$1" "$package" || return 1
+  if [ -e "$LOCK" ] || [ -L "$LOCK" ]; then
+    plain_file "$LOCK" && rewrite lock "$LOCK" "$1" "$package" || return 1
+    files+=("$LOCK")
+  fi
+  git diff --quiet -- "${files[@]}" ||
+    git commit --quiet -m "Bump version to $1" -m "[dependabot skip]" -- "${files[@]}"
 }
 
 check() {
