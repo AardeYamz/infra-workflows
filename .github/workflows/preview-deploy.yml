@@ -228,29 +228,33 @@ jobs:
         env:
           PROVIDER: ${{ inputs.provider }}
           DEPLOY: ${{ inputs.deploy-command }}
-          DATA: ${{ inputs.pr-data-paths }}
-          BUILD_MAIN: ${{ inputs.main-build }}
-          MAIN_OUTPUT: ${{ inputs.main-output }}
-          PACKAGES: ${{ inputs.install }}
         run: |
-          if test -n "$DATA"; then
-            test -n "$BUILD_MAIN" && test -n "$MAIN_OUTPUT" && test -z "$PACKAGES" ||
-              { echo "::error::pr-data-paths needs main-build and main-output, and no install"; exit 1; }
-          else
-            test -n "$BUILD_WORKFLOW" || { echo "::error::Set build-workflow or pr-data-paths"; exit 1; }
-          fi
           case "$PROVIDER" in
             cloudflare|vercel) test -z "$DEPLOY" || { echo "::error::Set provider or deploy-command, not both"; exit 1; } ;;
             '') test -n "$DEPLOY" || { echo "::error::Set provider (cloudflare or vercel) or deploy-command"; exit 1; } ;;
             *) echo "::error::Unknown provider '$PROVIDER' (cloudflare or vercel)"; exit 1 ;;
           esac
 
+      - name: Check where the PR builds come from
+        env:
+          DATA: ${{ inputs.pr-data-paths }}
+          BUILD: ${{ inputs.main-build }}
+          OUTPUT: ${{ inputs.main-output }}
+          PACKAGES: ${{ inputs.install }}
+        run: |
+          if test -n "$DATA"; then
+            test -n "$BUILD" && test -n "$OUTPUT" && test -z "$PACKAGES" ||
+              { echo "::error::pr-data-paths needs main-build and main-output, and no install"; exit 1; }
+          else
+            test -n "$BUILD_WORKFLOW" || { echo "::error::Set build-workflow or pr-data-paths"; exit 1; }
+          fi
+
       # The default branch, never the dispatching ref: this job holds the deploy token.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false
-          fetch-depth: ${{ inputs.pr-data-paths != '' && 0 || 1 }}   # data-only previews read each PR's head
+          fetch-depth: ${{ inputs.pr-data-paths == '' && 1 || 0 }}   # data-only previews read each PR's head
 
       - if: inputs.node-version != ''
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
