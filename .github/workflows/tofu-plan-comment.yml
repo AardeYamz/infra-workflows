@@ -130,6 +130,7 @@ jobs:
         if: env.HAS_SECRETS == 'true'
         with:
           directory: ${{ inputs.directory }}
+          state-directory: ${{ inputs.state-directory || '/state' }}
 
       - name: Get the identity token the provider reads
         if: inputs.identity-token-env != '' && inputs.tailscale-audience != '' && env.HAS_SECRETS == 'true'

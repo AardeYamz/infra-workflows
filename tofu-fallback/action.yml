@@ -1,14 +1,17 @@
 name: Point an HCP Terraform root at OpenTofu's state
 description: >-
-  Turns a root written for HCP Terraform into one OpenTofu can run, for as long as the job lasts: copies
-  <root>/fallback/override.tf (which replaces the cloud block with a local backend) and fallback/imports.tf into the root, and
-  points the lock file at OpenTofu's registry, which serves the same provider releases, so the versions stay HCP's. A root
-  without a fallback folder is left as it is.
+  Turns a root written for HCP Terraform into one OpenTofu can run, for as long as the job lasts: replaces its cloud block
+  with a local backend, <state-directory>/<repo>.tfstate, and points the lock file at OpenTofu's registry, which serves the
+  same provider releases, so the versions stay HCP's. Then copies <root>/fallback/override.tf and fallback/imports.tf into
+  the root, if the repo has them, for whatever else differs. A root without a cloud block is left as it is.
 
 inputs:
   directory:
     description: OpenTofu root directory.
     required: true
+  state-directory:
+    description: Folder that holds the state.
+    default: /state
 
 runs:
   using: composite
@@ -16,8 +19,13 @@ runs:
     - name: Apply the fallback files
       shell: bash
       working-directory: ${{ inputs.directory }}
+      env:
+        STATE_DIR: ${{ inputs.state-directory }}
       run: |
-        test -d fallback || exit 0
-        cp fallback/override.tf fallback_override.tf
+        grep -qE '^[[:space:]]*cloud[[:space:]]*[{]' ./*.tf || exit 0
+        [[ "$STATE_DIR" =~ ^/[A-Za-z0-9_./-]+$ ]] || { echo "::error::state-directory must be an absolute path."; exit 1; }
+        printf 'terraform {\n  backend "local" {\n    path = "%s/%s.tfstate"\n  }\n}\n' "$STATE_DIR" "${GITHUB_REPOSITORY#*/}" \
+          > fallback_backend_override.tf
+        if [ -f fallback/override.tf ]; then cp fallback/override.tf fallback_override.tf; fi
         if [ -f fallback/imports.tf ]; then cp fallback/imports.tf fallback_imports.tf; fi
         if [ -f .terraform.lock.hcl ]; then sed -i 's#registry\.terraform\.io/#registry.opentofu.org/#' .terraform.lock.hcl; fi

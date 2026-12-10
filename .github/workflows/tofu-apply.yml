@@ -52,11 +52,11 @@ on:
       plan-workflows:
         description: Space-separated workflow files whose saved plans may be applied.
         type: string
-        default: .github/workflows/ci.yml .github/workflows/apply.yml
+        default: .github/workflows/ci.yml .github/workflows/terraform.yml
       apply-workflow:
         description: The caller's workflow that applies, named in the plan's summary.
         type: string
-        default: apply.yml
+        default: terraform.yml
       broker-url:
         description: Token broker address. Set, the GitHub provider gets an App token for broker-targets; the caller job must grant id-token write.
         type: string
@@ -161,6 +161,7 @@ jobs:
       - uses: $/tofu-fallback
         with:
           directory: ${{ inputs.directory }}
+          state-directory: ${{ inputs.state-directory || '/state' }}
 
       - name: Get the identity token the provider reads
         if: inputs.identity-token-env != '' && inputs.tailscale-audience != ''
@@ -317,6 +318,7 @@ jobs:
       - uses: $/tofu-fallback
         with:
           directory: ${{ inputs.directory }}
+          state-directory: ${{ inputs.state-directory || '/state' }}
 
       - name: Get the identity token the provider reads
         if: inputs.identity-token-env != '' && inputs.tailscale-audience != ''

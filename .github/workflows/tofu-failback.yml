@@ -105,6 +105,7 @@ jobs:
       - uses: $/tofu-fallback
         with:
           directory: fallback/${{ inputs.directory }}
+          state-directory: ${{ inputs.state-directory || '/state' }}
 
       - name: Push the local state to HCP
         env:

@@ -1,0 +1,112 @@
+name: Terraform manual steps
+
+# The two things a person starts for a root with the OpenTofu fallback (https://github.com/AardeYamz/infra-dns/blob/main/docs/opentofu-setup.md):
+#   apply     only while HCP is unavailable: applies the saved plan of run plan-run-id, or makes a new plan without one
+#   failback  after a fallback apply: pushes the local state back to HCP (needs confirm: push)
+# Caller (.github/workflows/terraform.yml, so that its saved plans are accepted):
+#   on:
+#     workflow_dispatch:
+#       inputs:
+#         action: { type: choice, options: [apply, failback], default: apply }
+#         plan-run-id: { type: string, required: false }
+#         confirm: { type: string, required: false }
+#   jobs:
+#     terraform:
+#       permissions:
+#         contents: read
+#         actions: read   # the plan's run and artifact
+#         id-token: write # the broker or Tailscale
+#       uses: AardeYamz/infra-workflows/.github/workflows/terraform-manual.yml@<sha> # <tag>
+#       with:
+#         action: ${{ inputs.action }}
+#         plan-run-id: ${{ inputs.plan-run-id }}
+#         confirm: ${{ inputs.confirm }}
+#       secrets:
+#         tf-api-token: ${{ secrets.TF_API_TOKEN }}
+#         state-passphrase: ${{ secrets.STATE_PASSPHRASE }}
+on:
+  workflow_call:
+    inputs:
+      directory:
+        description: Root directory (the one with the cloud block).
+        type: string
+        default: terraform
+      state-directory:
+        description: Folder on the runner that holds the fallback state.
+        type: string
+        default: /state
+      broker-targets:
+        description: JSON array of the repos whose Actions variables the root manages. Set, the fallback's GitHub provider gets an App token from vars.BROKER_URL.
+        type: string
+        default: ''
+      action:
+        description: apply or failback.
+        type: string
+        required: true
+      plan-run-id:
+        description: apply - the run whose saved plan to apply. Empty makes a new plan.
+        type: string
+        default: ''
+      confirm:
+        description: failback - push, to overwrite HCP's state.
+        type: string
+        default: ''
+    secrets:
+      tf-api-token:
+        description: HCP Terraform token for the workspace.
+        required: false
+      state-passphrase:
+        description: The fallback state's encryption passphrase.
+        required: false
+      cloudflare-api-token:
+        description: var.cloudflare_api_token in the fallback, for main.
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  engine:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/terraform-engine.yml
+    with:
+      directory: ${{ inputs.directory }}
+      state-directory: ${{ inputs.state-directory }}
+      force: ${{ vars.TF_ENGINE }}
+    secrets:
+      tf-api-token: ${{ secrets.tf-api-token }}
+
+  apply:
+    needs: engine
+    if: inputs.action == 'apply' && needs.engine.outputs.engine == 'tofu'
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+    uses: ./.github/workflows/tofu-apply.yml
+    with:
+      directory: ${{ inputs.directory }}
+      state-directory: ${{ inputs.state-directory }}
+      plan-run-id: ${{ inputs.plan-run-id }}
+      broker-url: ${{ inputs.broker-targets != '' && vars.BROKER_URL || '' }}
+      broker-targets: ${{ inputs.broker-targets }}
+      tailscale-client-id: ${{ vars.TAILSCALE_CLIENT_ID }}
+      tailscale-audience: ${{ vars.TAILSCALE_AUDIENCE }}
+      identity-token-env: TFC_WORKLOAD_IDENTITY_TOKEN
+    secrets:
+      state-passphrase: ${{ secrets.state-passphrase }}
+      cloudflare-api-token: ${{ secrets.cloudflare-api-token }}
+
+  failback:
+    if: inputs.action == 'failback'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/tofu-failback.yml
+    with:
+      directory: ${{ inputs.directory }}
+      state-directory: ${{ inputs.state-directory }}
+      confirm: ${{ inputs.confirm }}
+    secrets:
+      tf-api-token: ${{ secrets.tf-api-token }}
+      state-passphrase: ${{ secrets.state-passphrase }}
