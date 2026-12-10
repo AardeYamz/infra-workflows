@@ -409,6 +409,81 @@ class PreviewDeploySettingsTest(StepTest):
             self.assertTrue(action_script(f"deploy-{provider}"))
 
 
+class PreviewDataOnlyTest(StepTest):
+    workflow = "preview-deploy.yml"
+
+    def check(self, **env):
+        base = {"DATA": "", "BUILD": "", "OUTPUT": "", "PACKAGES": "", "BUILD_WORKFLOW": ""}
+        return self.run_step("Check where the PR builds come from", **{**base, **env}).returncode
+
+    def test_needs_builds_or_data(self):
+        data = {"DATA": "src", "BUILD": "make", "OUTPUT": "dist"}
+        self.assertEqual(self.check(BUILD_WORKFLOW="pr.yml"), 0)
+        self.assertEqual(self.check(**data), 0)
+        self.assertEqual(self.check(), 1)
+        self.assertEqual(self.check(**{**data, "PACKAGES": "npm ci"}), 1)
+        self.assertEqual(self.check(**{**data, "OUTPUT": ""}), 1)
+
+    def test_builds_each_pr_from_its_data_with_the_default_branchs_code(self):
+        text = step(self.workflow, "Build and stage site/ from PR data")
+        script = textwrap.dedent(text.split("        run: |\n", 1)[1])
+        with tempfile.TemporaryDirectory() as root:
+            repo, temp, bin_dir = (os.path.join(root, d) for d in ("repo", "temp", "bin"))
+            for d in (repo, temp, bin_dir):
+                os.mkdir(d)
+
+            def git(*args):
+                return subprocess.run(["git", "-C", repo, "-c", "user.name=t", "-c", "user.email=t@t", *args],
+                                      check=True, capture_output=True, text=True).stdout.strip()
+
+            def write(name, content):
+                path = os.path.join(repo, name)
+                os.makedirs(os.path.dirname(path), exist_ok=True)
+                with open(path, "w", encoding="utf-8") as f:
+                    f.write(content)
+
+            def commit():
+                git("add", "-A")
+                git("commit", "-qm", "c")
+                return git("rev-parse", "HEAD")
+
+            git("init", "-qb", "main")
+            write("src/page", "main")
+            write("build.sh", 'mkdir dist; cp src/page dist/index.html; echo "${GH_TOKEN:-none}" > dist/token\n')
+            base = commit()
+            git("checkout", "-qb", "good")
+            write("src/page", "pr")
+            write("build.sh", "exit 1\n")  # the PR's own build code must not run
+            good = commit()
+            git("checkout", "-qb", "link", base)
+            os.symlink("/etc/hostname", os.path.join(repo, "src", "link"))
+            link = commit()
+            git("checkout", "-qb", "broken", base)
+            git("rm", "-q", "src/page")
+            broken = commit()
+            git("checkout", "-q", "main")
+            with open(os.path.join(bin_dir, "gh"), "w", encoding="utf-8") as f:
+                f.write(f"#!/bin/sh\nprintf '1 {good}\\n2 {link}\\n3 {broken}\\n'\n")
+            os.chmod(os.path.join(bin_dir, "gh"), 0o755)
+            env = {**os.environ, "PATH": bin_dir + os.pathsep + os.environ["PATH"], "RUNNER_TEMP": temp,
+                   "GH_TOKEN": "secret", "DATA": "src", "BUILD": "sh build.sh", "PR_PATH": "pull/{n}",
+                   "MAIN_OUTPUT": "dist", "MAIN_DEST": "", "RUN_URL": "run"}
+            r = subprocess.run(["bash", "-e", "-c", script], cwd=repo, env=env, capture_output=True, text=True)
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
+            def read(path):
+                with open(path, encoding="utf-8") as f:
+                    return f.read().strip()
+
+            site = os.path.join(repo, "site")
+            self.assertEqual(read(os.path.join(site, "index.html")), "main")
+            self.assertEqual(read(os.path.join(site, "pull", "1", "index.html")), "pr")
+            self.assertEqual(read(os.path.join(site, "pull", "1", "token")), "none")
+            self.assertEqual(os.listdir(os.path.join(site, "pull")), ["1"])
+            self.assertEqual(read(os.path.join(temp, "live.txt")), f"1 {good[:7]}")
+            self.assertEqual(read(os.path.join(temp, "skipped.txt")), f"3 {broken[:7]} run")
+
+
 class CloudflareDeployTest(StepTest):
     def deploy(self, **env):
         base = {"CLOUDFLARE_API_TOKEN": "tok", "CLOUDFLARE_ACCOUNT_ID": "acc", "WRANGLER_VERSION": "1.2.3",
