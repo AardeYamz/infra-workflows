@@ -46,15 +46,13 @@ on:
         description: JSON array of the repos whose Actions variables the root manages.
         type: string
         default: ''
+      state-directory:
+        description: Folder on the runner that holds the state (a local backend). Set, the job stops unless it is mounted.
+        type: string
+        default: ''
     secrets:
       state-passphrase:
         description: State and plan encryption passphrase, 32 characters or more, without quotes, backslashes or dollar signs (openssl rand -base64 32).
-        required: false
-      state-access-key-id:
-        description: Access key ID of the state bucket's S3 token.
-        required: false
-      state-secret-access-key:
-        description: Secret access key of that token.
         required: false
       cloudflare-api-token:
         description: Becomes var.cloudflare_api_token.
@@ -100,8 +98,6 @@ jobs:
             method = method.aes_gcm.main
           }
         }
-      AWS_ACCESS_KEY_ID: ${{ secrets.state-access-key-id }}
-      AWS_SECRET_ACCESS_KEY: ${{ secrets.state-secret-access-key }}
       TF_VAR_cloudflare_api_token: ${{ secrets.cloudflare-api-token }}
       TAILSCALE_OAUTH_CLIENT_ID: ${{ inputs.tailscale-client-id }}
       TAILSCALE_AUDIENCE: ${{ inputs.tailscale-audience }}
@@ -133,6 +129,14 @@ jobs:
           HAS_PAT: ${{ secrets.github-token != '' }}
         run: |
           [ "$HAS_PAT" = true ] || { echo "::error::The broker gave no token and there is no github-token secret."; exit 1; }
+
+      - name: Stop without the state folder
+        if: inputs.state-directory != ''
+        working-directory: .
+        env:
+          STATE_DIR: ${{ inputs.state-directory }}
+        run: |
+          mountpoint -q "$STATE_DIR" || { echo "::error::$STATE_DIR is not mounted on this runner."; exit 1; }
 
       - name: Init
         run: tofu init -input=false -no-color
