@@ -55,9 +55,7 @@ on:
         description: Becomes var.github_token.
         required: false
 
-permissions:
-  contents: read
-
+# No permissions block here or on the jobs: it would cap what the caller job grants (pull-requests, issues, id-token).
 jobs:
   plan: # zizmor: ignore[excessive-permissions]
     # Inherits the caller job's permissions, so only a caller that needs it grants id-token: write.
