@@ -53,6 +53,13 @@ name: Preview deploy
 #               Secret deploy-token; inputs vercel-org-id and vercel-project-id.
 # For any other host, leave `provider` empty and set `deploy-command`.
 #
+# Data-only previews (`pr-data-paths`) store no artifacts, for private repos short of artifact quota. No preview-build.yml and
+# no PR code: the deploy job runs the default branch's build once for itself, then once per open PR with only the listed
+# paths replaced by that PR's copy. A PR holding a symlink there is refused. The caller still starts the deploy from its PR
+# events through preview-dispatch-broker.yml. Use it only when the build has no third-party packages (it runs beside the
+# deploy token's job) and when its build code keeps what it reads from those paths inside them: a PR's data must not be able to
+# name a file elsewhere on the runner. A PR's changes to the build code itself do not show in its preview.
+#
 # The site is staged in `site/`: the default branch's build at `site/<main-dest>`, each PR at `site/<pr-path>`. `stage-command`
 # runs after staging (index page, headers, `_headers`) and the deploy after that. A `deploy-command` gets DEPLOY_TOKEN and
 # DEPLOY_ACCOUNT_ID in its environment. The commands come from the caller, never from a PR.
@@ -60,9 +67,15 @@ on:
   workflow_call:
     inputs:
       build-workflow:
-        description: File name of the caller's preview-build workflow (pull_request), e.g. pr-previews.yml.
+        description: File name of the caller's preview-build workflow (pull_request), e.g. pr-previews.yml. Empty with pr-data-paths.
         type: string
-        required: true
+        default: ''
+      pr-data-paths:
+        description: >-
+          Space-separated files and folders (repo root) that are data to the build. When set, each open PR is built here by
+          the default branch's main-build with only these replaced by the PR's copy, and no artifact is stored.
+        type: string
+        default: ''
       provider:
         description: Where to deploy, `cloudflare` or `vercel`. Empty runs deploy-command instead.
         type: string
@@ -149,7 +162,7 @@ jobs:
   # The default branch's build runs third-party code (its dependencies, which Dependabot may have merged on its own), so it
   # runs here, with no secrets, and hands the deploy job only the built files.
   main:
-    if: inputs.main-output != ''
+    if: inputs.main-output != '' && inputs.pr-data-paths == ''
     runs-on: ${{ inputs.runs-on || vars.RUNNER || 'ubuntu-26.04' }}
     timeout-minutes: ${{ inputs.timeout-minutes }}
     permissions:
@@ -215,7 +228,17 @@ jobs:
         env:
           PROVIDER: ${{ inputs.provider }}
           DEPLOY: ${{ inputs.deploy-command }}
+          DATA: ${{ inputs.pr-data-paths }}
+          BUILD_MAIN: ${{ inputs.main-build }}
+          MAIN_OUTPUT: ${{ inputs.main-output }}
+          PACKAGES: ${{ inputs.install }}
         run: |
+          if test -n "$DATA"; then
+            test -n "$BUILD_MAIN" && test -n "$MAIN_OUTPUT" && test -z "$PACKAGES" ||
+              { echo "::error::pr-data-paths needs main-build and main-output, and no install"; exit 1; }
+          else
+            test -n "$BUILD_WORKFLOW" || { echo "::error::Set build-workflow or pr-data-paths"; exit 1; }
+          fi
           case "$PROVIDER" in
             cloudflare|vercel) test -z "$DEPLOY" || { echo "::error::Set provider or deploy-command, not both"; exit 1; } ;;
             '') test -n "$DEPLOY" || { echo "::error::Set provider (cloudflare or vercel) or deploy-command"; exit 1; } ;;
@@ -227,6 +250,7 @@ jobs:
         with:
           ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false
+          fetch-depth: ${{ inputs.pr-data-paths != '' && 0 || 1 }}   # data-only previews read each PR's head
 
       - if: inputs.node-version != ''
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -246,6 +270,7 @@ jobs:
       # the name are used: a fork's run could upload an artifact under any name. (The artifacts API gives no run event to
       # filter on: `workflow_run` has only id, repository_id, head_repository_id, head_branch and head_sha.)
       - name: Pick a build for each open PR
+        if: inputs.pr-data-paths == ''
         run: |
           gh api --paginate "repos/$GH_REPO/actions/artifacts?per_page=100" --jq '
             .artifacts[]
@@ -280,13 +305,14 @@ jobs:
           echo "Staged:"; cat "$RUNNER_TEMP/staged.txt"; echo "Did not build:"; cat "$RUNNER_TEMP/skipped.txt"
 
       - name: Get the default branch's build
-        if: inputs.main-output != ''
+        if: inputs.main-output != '' && inputs.pr-data-paths == ''
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: preview-main-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/main
 
       - name: Stage site/
+        if: inputs.pr-data-paths == ''
         env:
           PR_PATH: ${{ inputs.pr-path }}
           MAIN_OUTPUT: ${{ inputs.main-output }}
@@ -311,6 +337,53 @@ jobs:
           # Only PRs that actually landed, for stage-command and the comments.
           while read -r n sha id; do test -f "site/${PR_PATH//\{n\}/$n}/index.html" && echo "$n ${sha:0:7}"; done \
             < "$RUNNER_TEMP/staged.txt" > "$RUNNER_TEMP/live.txt" || true
+          cp "$RUNNER_TEMP/live.txt" site/.previews   # for stage-command; deleted before the deploy
+
+      # Data-only previews: the same site/, built here. The build gets no token; the PR contributes only the listed paths.
+      - name: Build and stage site/ from PR data
+        if: inputs.pr-data-paths != ''
+        env:
+          DATA: ${{ inputs.pr-data-paths }}
+          BUILD: ${{ inputs.main-build }}
+          PR_PATH: ${{ inputs.pr-path }}
+          MAIN_OUTPUT: ${{ inputs.main-output }}
+          MAIN_DEST: ${{ inputs.main-dest }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          read -ra paths <<< "$DATA"
+          : > "$RUNNER_TEMP/live.txt"; : > "$RUNNER_TEMP/skipped.txt"
+          prs=$(gh pr list --state open --limit 1000 --json number,headRefOid,isCrossRepository \
+            --jq '.[] | select(.isCrossRepository | not) | "\(.number) \(.headRefOid)"')
+          work="$RUNNER_TEMP/pr-work"
+          # A clean copy of the default branch for each build; --no-hardlinks keeps a build from touching this checkout.
+          build() { (cd "$work" && env -u GH_TOKEN BUILD="$BUILD" bash -ec 'eval "$BUILD"'); }
+          fresh() { rm -rf "$work"; git clone -q --no-hardlinks . "$work"; }
+          fresh; build
+          mkdir -p "site/$MAIN_DEST"; cp -r "$work/$MAIN_OUTPUT/." "site/$MAIN_DEST/"
+          while read -r n sha; do
+            test -n "$n" || continue
+            if ! git cat-file -e "$sha^{commit}" 2>/dev/null; then
+              echo "PR #$n @ ${sha:0:7}: pushed after the checkout; the next deploy builds it"; continue
+            fi
+            # A symlink in the data could make the build read, and publish, any file on the runner.
+            if git ls-tree -r "$sha" -- "${paths[@]}" | grep -q '^120000'; then
+              echo "::error::PR #$n has a symlink in $DATA; not staged."; continue
+            fi
+            fresh
+            for p in "${paths[@]}"; do
+              rm -rf -- "${work:?}/$p"
+              # A path the PR deleted stays absent.
+              if test -n "$(git ls-tree "$sha" -- "$p")"; then git archive "$sha" -- "$p" | tar -x -C "$work"; fi
+            done
+            dir="site/${PR_PATH//\{n\}/$n}"
+            rm -rf -- "$dir"; mkdir -p "$dir"
+            if build && cp -r "$work/$MAIN_OUTPUT/." "$dir/" && test -f "$dir/index.html"; then
+              echo "$n ${sha:0:7}" >> "$RUNNER_TEMP/live.txt"
+            else
+              rm -rf -- "$dir"; echo "$n ${sha:0:7} $RUN_URL" >> "$RUNNER_TEMP/skipped.txt"
+              echo "::warning::PR #$n @ ${sha:0:7} did not build"
+            fi
+          done <<< "$prs"
           cp "$RUNNER_TEMP/live.txt" site/.previews   # for stage-command; deleted before the deploy
 
       - name: Stage extras
