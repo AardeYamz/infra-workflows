@@ -1,0 +1,185 @@
+name: OpenTofu plan comment
+
+# On a pull request, plans an OpenTofu root against its remote state and posts the output as one PR comment, updated in
+# place. Nothing is applied and the state is not locked, so give it read-only tokens. Email addresses are redacted.
+# Dependabot and fork PRs get no secrets, so their runs skip with a notice; any other run without them fails.
+# A PR's code runs with whatever is passed here: only same-repo PRs get secrets.
+# Caller:
+#   jobs:
+#     plan:
+#       permissions:
+#         contents: read
+#         pull-requests: write
+#       uses: AardeYamz/infra-workflows/.github/workflows/tofu-plan-comment.yml@<sha> # <tag>
+#       secrets:
+#         state-passphrase: ${{ secrets.STATE_PASSPHRASE }}
+#         state-access-key-id: ${{ secrets.STATE_READ_ACCESS_KEY_ID }}
+#         state-secret-access-key: ${{ secrets.STATE_READ_SECRET_ACCESS_KEY }}
+on:
+  workflow_call:
+    inputs:
+      directory:
+        description: OpenTofu root directory.
+        type: string
+        default: terraform
+      tofu-version:
+        description: OpenTofu version.
+        type: string
+        default: 1.13.11
+      runs-on:
+        description: Runner label. Empty means the caller's vars.RUNNER, else ubuntu-26.04.
+        type: string
+        default: ''
+      tailscale-client-id:
+        description: Client ID of a Tailscale federated identity trusting GitHub's issuer. The caller job must grant id-token write.
+        type: string
+        default: ''
+      tailscale-audience:
+        description: Audience of that federated identity (api.tailscale.com/<client ID>).
+        type: string
+        default: ''
+    secrets:
+      state-passphrase:
+        description: State and plan encryption passphrase, 32 characters or more, without quotes, backslashes or dollar signs (openssl rand -base64 32).
+        required: false
+      state-access-key-id:
+        description: Access key ID of the state bucket's S3 token.
+        required: false
+      state-secret-access-key:
+        description: Secret access key of that token.
+        required: false
+      cloudflare-api-token:
+        description: Becomes var.cloudflare_api_token.
+        required: false
+      github-token:
+        description: Becomes var.github_token.
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  plan: # zizmor: ignore[excessive-permissions]
+    # Inherits the caller job's permissions, so only a caller that needs it grants id-token: write.
+    name: Plan
+    if: github.event_name == 'pull_request'
+    runs-on: ${{ inputs.runs-on || vars.RUNNER || 'ubuntu-26.04' }}
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+        working-directory: ${{ inputs.directory }}
+    env:
+      TF_IN_AUTOMATION: 'true'
+      TF_ENCRYPTION: |
+        key_provider "pbkdf2" "main" {
+          passphrase = "${{ secrets.state-passphrase }}"
+        }
+        method "aes_gcm" "main" {
+          keys = key_provider.pbkdf2.main
+        }
+        state {
+          method   = method.aes_gcm.main
+          enforced = true
+        }
+        plan {
+          method   = method.aes_gcm.main
+          enforced = true
+        }
+        remote_state_data_sources {
+          default {
+            method = method.aes_gcm.main
+          }
+        }
+      AWS_ACCESS_KEY_ID: ${{ secrets.state-access-key-id }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.state-secret-access-key }}
+      TF_VAR_cloudflare_api_token: ${{ secrets.cloudflare-api-token }}
+      TF_VAR_github_token: ${{ secrets.github-token }}
+      TAILSCALE_OAUTH_CLIENT_ID: ${{ inputs.tailscale-client-id }}
+      TAILSCALE_AUDIENCE: ${{ inputs.tailscale-audience }}
+      HAS_SECRETS: ${{ secrets.state-passphrase != '' }}
+    steps:
+      - name: Check for secrets
+        if: env.HAS_SECRETS != 'true'
+        working-directory: .
+        env:
+          NO_SECRETS: ${{ github.actor == 'dependabot[bot]' || github.event.pull_request.head.repo.full_name != github.repository }}
+        run: |
+          if [ "$NO_SECRETS" = true ]; then
+            echo "::notice::Dependabot and fork PRs get no secrets, so no plan."
+          else
+            echo "::error::state-passphrase is empty, so nothing was planned."
+            exit 1
+          fi
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: env.HAS_SECRETS == 'true'
+        with:
+          persist-credentials: false
+
+      - uses: opentofu/setup-opentofu@a1320f892987e89d278cc92dc5adc984fb93aca4 # v2.0.2
+        if: env.HAS_SECRETS == 'true'
+        with:
+          tofu_version: ${{ inputs.tofu-version }}
+          tofu_wrapper: false
+
+      - name: Init
+        if: env.HAS_SECRETS == 'true'
+        run: tofu init -input=false -no-color
+
+      - name: Plan
+        id: plan
+        if: env.HAS_SECRETS == 'true'
+        run: |
+          set +e
+          tofu plan -input=false -no-color -lock=false 2>&1 \
+            | sed -E 's/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/<redacted>/g' > "$RUNNER_TEMP/plan.txt"
+          status=${PIPESTATUS[0]}
+          cat "$RUNNER_TEMP/plan.txt"
+          echo "status=$status" >> "$GITHUB_OUTPUT"
+
+      - name: Comment the plan on the PR
+        if: env.HAS_SECRETS == 'true'
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          PLAN_FILE: ${{ runner.temp }}/plan.txt
+          PLAN_STATUS: ${{ steps.plan.outputs.status }}
+          TF_DIR: ${{ inputs.directory }}
+        with:
+          script: |
+            const fs = require('fs');
+            let plan = fs.readFileSync(process.env.PLAN_FILE, 'utf8');
+            if (plan.length > 60000) plan = '…(truncated)\n' + plan.slice(-60000);
+            const ok = process.env.PLAN_STATUS === '0';
+            const summary = !ok ? 'Plan failed.'
+              : (plan.match(/^(Plan: .*|No changes\..*)$/m) || [])[0]
+              || (/^Changes to Outputs:/m.test(plan) ? 'Only output values change; no infrastructure changes.' : 'Plan finished.');
+            const dir = process.env.TF_DIR;
+            const marker = `<!-- tofu-plan-comment:${dir} -->`;
+            const sha = context.payload.pull_request.head.sha.slice(0, 7);
+            const body = [
+              marker,
+              `### ${ok ? '✅' : '❌'} OpenTofu plan: \`${dir}\` (${sha})`,
+              summary,
+              '<details><summary>Plan output</summary>',
+              '',
+              '````',
+              plan.trim(),
+              '````',
+              '</details>',
+            ].join('\n');
+            const issue_number = context.issue.number;
+            const comments = await github.paginate(github.rest.issues.listComments, { ...context.repo, issue_number });
+            const existing = comments.find(c => c.user.login === 'github-actions[bot]' && c.body.startsWith(marker));
+            if (existing) {
+              await github.rest.issues.updateComment({ ...context.repo, comment_id: existing.id, body });
+            } else {
+              await github.rest.issues.createComment({ ...context.repo, issue_number, body });
+            }
+
+      - name: Fail if the plan failed
+        if: env.HAS_SECRETS == 'true' && steps.plan.outputs.status != '0'
+        working-directory: .
+        run: |
+          echo "::error::tofu plan failed; see the PR comment or the log."
+          exit 1
