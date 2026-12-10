@@ -59,17 +59,10 @@ permissions:
   contents: read
 
 jobs:
-  terraform-lint:
+  lint:
     permissions:
       contents: read
     uses: ./.github/workflows/terraform-lint.yml
-    with:
-      directory: ${{ inputs.directory }}
-
-  tofu-lint:
-    permissions:
-      contents: read
-    uses: ./.github/workflows/tofu-lint.yml
     with:
       directory: ${{ inputs.directory }}
 
@@ -86,63 +79,42 @@ jobs:
 
   plan:
     needs: engine
-    if: needs.engine.outputs.engine == 'terraform'
-    permissions:
-      contents: read
-      pull-requests: write
-    uses: ./.github/workflows/terraform-plan-comment.yml
-    with:
-      directory: ${{ inputs.directory }}
-    secrets:
-      tf-api-token: ${{ secrets.tf-api-token }}
-
-  fallback-plan:
-    needs: engine
-    if: needs.engine.outputs.engine == 'tofu'
     permissions:
       contents: read
       pull-requests: write
       id-token: write
-    uses: ./.github/workflows/tofu-plan-comment.yml
+    uses: ./.github/workflows/terraform-plan.yml
     with:
+      engine: ${{ needs.engine.outputs.engine }}
       directory: ${{ inputs.directory }}
       state-directory: ${{ inputs.state-directory }}
       tailscale-client-id: ${{ vars.TAILSCALE_PLAN_CLIENT_ID }}
       tailscale-audience: ${{ vars.TAILSCALE_PLAN_AUDIENCE }}
       identity-token-env: TFC_WORKLOAD_IDENTITY_TOKEN
     secrets:
+      tf-api-token: ${{ secrets.tf-api-token }}
       state-passphrase: ${{ secrets.state-passphrase }}
       cloudflare-api-token: ${{ secrets.cloudflare-plan-api-token }}
       github-token: ${{ secrets.github-plan-token }}
 
-  release:
-    needs: [engine, terraform-lint]
-    if: needs.engine.outputs.engine == 'terraform'
+  apply:
+    needs: [engine, lint]
     permissions:
-      contents: write
-    uses: ./.github/workflows/terraform-release.yml
-    with:
-      directory: ${{ inputs.directory }}
-      paths: ${{ inputs.paths }}
-    secrets:
-      tf-api-token: ${{ secrets.tf-api-token }}
-
-  fallback-release:
-    needs: [engine, terraform-lint, tofu-lint]
-    if: needs.engine.outputs.engine == 'tofu'
-    permissions:
-      contents: read
+      contents: write # the tf-* tag; the OpenTofu jobs take only what they declare
       actions: read
       id-token: write
-    uses: ./.github/workflows/tofu-apply.yml
+    uses: ./.github/workflows/terraform-apply.yml
     with:
+      engine: ${{ needs.engine.outputs.engine }}
       directory: ${{ inputs.directory }}
       state-directory: ${{ inputs.state-directory }}
+      paths: ${{ inputs.paths }}
       broker-url: ${{ inputs.broker-targets != '' && vars.BROKER_URL || '' }}
       broker-targets: ${{ inputs.broker-targets }}
       tailscale-client-id: ${{ vars.TAILSCALE_CLIENT_ID }}
       tailscale-audience: ${{ vars.TAILSCALE_AUDIENCE }}
       identity-token-env: TFC_WORKLOAD_IDENTITY_TOKEN
     secrets:
+      tf-api-token: ${{ secrets.tf-api-token }}
       state-passphrase: ${{ secrets.state-passphrase }}
       cloudflare-api-token: ${{ secrets.cloudflare-api-token }}

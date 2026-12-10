@@ -1,11 +1,15 @@
-name: Mirror HCP state
+name: Terraform failback
 
-# Copies the workspace's state from HCP Terraform into the fallback's encrypted local state, so a fallback plan starts from
-# what HCP last applied. Does nothing while a fallback apply has left the local state ahead (tofu-failback.yml). Run it
-# daily and after applies in HCP; it never writes to HCP.
+# After a fallback apply: writes the local state to the HCP workspace, so HCP knows what was changed meanwhile, and removes
+# the mark that keeps runs on OpenTofu. It overwrites HCP's state, so it is dispatch only and needs confirm: push. Plan in
+# HCP afterwards and expect no changes.
 on:
   workflow_call:
     inputs:
+      confirm:
+        description: push, to overwrite HCP's state.
+        type: string
+        required: true
       directory:
         description: Root directory (the one with the cloud block).
         type: string
@@ -38,9 +42,9 @@ permissions:
   contents: read
 
 jobs:
-  mirror:
-    name: Copy the state
-    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+  failback:
+    name: Push the state to HCP
+    if: inputs.confirm == 'push' && github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
     runs-on: ${{ inputs.runs-on || vars.RUNNER || 'ubuntu-26.04' }}
     timeout-minutes: 15
     permissions:
@@ -60,12 +64,8 @@ jobs:
         method "aes_gcm" "main" {
           keys = key_provider.pbkdf2.main
         }
-        method "unencrypted" "plain" {}
         state {
           method = method.aes_gcm.main
-          fallback {
-            method = method.unencrypted.plain
-          }
         }
         remote_state_data_sources {
           default {
@@ -107,22 +107,21 @@ jobs:
           directory: fallback/${{ inputs.directory }}
           state-directory: ${{ inputs.state-directory || '/state' }}
 
-      - name: Copy HCP's state into the local one
+      - name: Push the local state to HCP
         env:
           STATE_DIR: ${{ inputs.state-directory }}
           TF_DIR: ${{ inputs.directory }}
         run: |
-          if [ -e "$STATE_DIR/${GITHUB_REPOSITORY#*/}.fallback" ]; then
-            echo "::warning::The local state is ahead of HCP, so it is not overwritten. Run failback."
-            exit 0
-          fi
+          mark="$STATE_DIR/${GITHUB_REPOSITORY#*/}.fallback"
+          [ -e "$mark" ] || { echo "::error::No fallback apply to push back: HCP's state is not behind."; exit 1; }
           umask 077
-          state="$RUNNER_TEMP/hcp.tfstate"
+          state="$RUNNER_TEMP/local.tfstate"
           trap 'rm -f "$state"' EXIT
-          (cd "hcp/$TF_DIR" && TF_ENCRYPTION='' terraform init -input=false -no-color > /dev/null &&
-            TF_ENCRYPTION='' terraform state pull > "$state")
-          jq -e '.lineage and (.serial > 0)' "$state" > /dev/null || { echo "::error::HCP returned no state."; exit 1; }
-          cd "fallback/$TF_DIR"
-          tofu init -input=false -no-color > /dev/null
-          tofu state push -force "$state"
-          echo "Copied serial $(jq .serial "$state")." >> "$GITHUB_STEP_SUMMARY"
+          (cd "fallback/$TF_DIR" && tofu init -input=false -no-color > /dev/null && tofu state pull > "$state")
+          # OpenTofu names providers by its own registry; Terraform knows them by HashiCorp's.
+          sed -i 's#registry\.opentofu\.org/#registry.terraform.io/#g' "$state"
+          cd "hcp/$TF_DIR"
+          TF_ENCRYPTION='' terraform init -input=false -no-color > /dev/null
+          TF_ENCRYPTION='' terraform state push -force "$state"
+          rm "$mark"
+          echo "Pushed. Now plan in HCP: it should show no changes." >> "$GITHUB_STEP_SUMMARY"

@@ -56,38 +56,13 @@ jobs:
 
   drift:
     needs: engine
-    if: needs.engine.outputs.engine == 'terraform'
-    permissions:
-      contents: read
-      issues: write
-    uses: ./.github/workflows/terraform-drift.yml
-    with:
-      directory: ${{ inputs.directory }}
-    secrets:
-      tf-api-token: ${{ secrets.tf-api-token }}
-
-  mirror:
-    needs: engine
-    if: needs.engine.outputs.engine == 'terraform'
-    permissions:
-      contents: read
-    uses: ./.github/workflows/tofu-mirror.yml
-    with:
-      directory: ${{ inputs.directory }}
-      state-directory: ${{ inputs.state-directory }}
-    secrets:
-      tf-api-token: ${{ secrets.tf-api-token }}
-      state-passphrase: ${{ secrets.state-passphrase }}
-
-  fallback-drift:
-    needs: engine
-    if: needs.engine.outputs.engine == 'tofu'
     permissions:
       contents: read
       issues: write
       id-token: write
-    uses: ./.github/workflows/tofu-drift.yml
+    uses: ./.github/workflows/terraform-drift.yml
     with:
+      engine: ${{ needs.engine.outputs.engine }}
       directory: ${{ inputs.directory }}
       state-directory: ${{ inputs.state-directory }}
       broker-url: ${{ inputs.broker-targets != '' && vars.BROKER_URL || '' }}
@@ -96,5 +71,6 @@ jobs:
       tailscale-audience: ${{ vars.TAILSCALE_AUDIENCE }}
       identity-token-env: TFC_WORKLOAD_IDENTITY_TOKEN
     secrets:
+      tf-api-token: ${{ secrets.tf-api-token }}
       state-passphrase: ${{ secrets.state-passphrase }}
       cloudflare-api-token: ${{ secrets.cloudflare-plan-api-token }}

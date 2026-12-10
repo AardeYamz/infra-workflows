@@ -84,8 +84,9 @@ jobs:
       contents: read
       actions: read
       id-token: write
-    uses: ./.github/workflows/tofu-apply.yml
+    uses: ./.github/workflows/terraform-apply.yml
     with:
+      engine: tofu
       directory: ${{ inputs.directory }}
       state-directory: ${{ inputs.state-directory }}
       plan-run-id: ${{ inputs.plan-run-id }}
@@ -102,7 +103,7 @@ jobs:
     if: inputs.action == 'failback'
     permissions:
       contents: read
-    uses: ./.github/workflows/tofu-failback.yml
+    uses: ./.github/workflows/terraform-failback.yml
     with:
       directory: ${{ inputs.directory }}
       state-directory: ${{ inputs.state-directory }}

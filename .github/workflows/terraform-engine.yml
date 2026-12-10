@@ -2,7 +2,7 @@ name: Terraform engine
 
 # Says which tool a run should use for a root with a cloud block: `terraform` (HCP Terraform, the primary) or `tofu` (OpenTofu
 # with the state on the runner, the fallback). It is tofu when HCP answers 4xx or 5xx or not at all, when a fallback apply has
-# left that state ahead of HCP (until tofu-failback.yml), or when `force` is tofu. A failed plan is not a reason: only HCP
+# left that state ahead of HCP (until terraform-failback.yml), or when `force` is tofu. A failed plan is not a reason: only HCP
 # being unavailable is. Without a token (Dependabot, forks) it says terraform, whose jobs skip themselves.
 # Caller:
 #   jobs:
