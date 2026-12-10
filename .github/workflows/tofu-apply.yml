@@ -57,6 +57,14 @@ on:
         description: The caller's workflow that applies, named in the plan's summary.
         type: string
         default: apply.yml
+      broker-url:
+        description: Token broker address. Set, the GitHub provider gets an App token for broker-targets; the caller job must grant id-token write.
+        type: string
+        default: ''
+      broker-targets:
+        description: JSON array of the repos whose Actions variables the root manages.
+        type: string
+        default: ''
     secrets:
       state-passphrase:
         description: State and plan encryption passphrase, 32 characters or more, without quotes, backslashes or dollar signs (openssl rand -base64 32).
@@ -71,7 +79,7 @@ on:
         description: Becomes var.cloudflare_api_token.
         required: false
       github-token:
-        description: Becomes var.github_token.
+        description: The GitHub provider's token (its GITHUB_TOKEN) when the broker is not used or gives none.
         required: false
 
 # No permissions block here or on the jobs: it would cap what the caller job grants (pull-requests, issues, id-token).
@@ -111,7 +119,6 @@ jobs:
       AWS_ACCESS_KEY_ID: ${{ secrets.state-access-key-id }}
       AWS_SECRET_ACCESS_KEY: ${{ secrets.state-secret-access-key }}
       TF_VAR_cloudflare_api_token: ${{ secrets.cloudflare-api-token }}
-      TF_VAR_github_token: ${{ secrets.github-token }}
       TAILSCALE_OAUTH_CLIENT_ID: ${{ inputs.tailscale-client-id }}
       TAILSCALE_AUDIENCE: ${{ inputs.tailscale-audience }}
     steps:
@@ -124,6 +131,25 @@ jobs:
           tofu_version: ${{ inputs.tofu-version }}
           tofu_wrapper: false
 
+      - name: Get a token for the repo variables
+        if: inputs.broker-url != ''
+        id: broker
+        uses: $/broker-token
+        with:
+          url: ${{ inputs.broker-url }}
+          grant: access-aud-read
+          targets: ${{ inputs.broker-targets }}
+          fallback-token: ${{ secrets.github-token || github.token }}
+
+      # GITHUB_TOKEN cannot read other repos' variables: the provider would take them for deleted and plan to create them.
+      - name: Stop without a token for the repo variables
+        if: inputs.broker-url != '' && steps.broker.outputs.source != 'broker'
+        working-directory: .
+        env:
+          HAS_PAT: ${{ secrets.github-token != '' }}
+        run: |
+          [ "$HAS_PAT" = true ] || { echo "::error::The broker gave no token and there is no github-token secret."; exit 1; }
+
       - name: Init
         run: tofu init -input=false -no-color
 
@@ -132,6 +158,7 @@ jobs:
         id: plan
         env:
           APPLY_WORKFLOW: ${{ inputs.apply-workflow }}
+          GITHUB_TOKEN: ${{ steps.broker.outputs.token || secrets.github-token }}
         run: |
           set +e
           tofu plan -input=false -no-color -detailed-exitcode -out="$RUNNER_TEMP/tfplan" 2>&1 \
@@ -203,7 +230,6 @@ jobs:
       AWS_ACCESS_KEY_ID: ${{ secrets.state-access-key-id }}
       AWS_SECRET_ACCESS_KEY: ${{ secrets.state-secret-access-key }}
       TF_VAR_cloudflare_api_token: ${{ secrets.cloudflare-api-token }}
-      TF_VAR_github_token: ${{ secrets.github-token }}
       TAILSCALE_OAUTH_CLIENT_ID: ${{ inputs.tailscale-client-id }}
       TAILSCALE_AUDIENCE: ${{ inputs.tailscale-audience }}
     steps:
@@ -238,6 +264,25 @@ jobs:
           tofu_version: ${{ inputs.tofu-version }}
           tofu_wrapper: false
 
+      - name: Get a token for the repo variables
+        if: inputs.broker-url != ''
+        id: broker
+        uses: $/broker-token
+        with:
+          url: ${{ inputs.broker-url }}
+          grant: access-aud
+          targets: ${{ inputs.broker-targets }}
+          fallback-token: ${{ secrets.github-token || github.token }}
+
+      # GITHUB_TOKEN cannot read other repos' variables: the provider would take them for deleted and plan to create them.
+      - name: Stop without a token for the repo variables
+        if: inputs.broker-url != '' && steps.broker.outputs.source != 'broker'
+        working-directory: .
+        env:
+          HAS_PAT: ${{ secrets.github-token != '' }}
+        run: |
+          [ "$HAS_PAT" = true ] || { echo "::error::The broker gave no token and there is no github-token secret."; exit 1; }
+
       - name: Init
         run: tofu init -input=false -no-color
 
@@ -250,6 +295,8 @@ jobs:
           github-token: ${{ github.token }}
 
       - name: Apply
+        env:
+          GITHUB_TOKEN: ${{ steps.broker.outputs.token || secrets.github-token }}
         run: |
           tofu apply -input=false -no-color "$RUNNER_TEMP/tfplan" 2>&1 \
             | sed -E 's/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/<redacted>/g'

@@ -52,7 +52,7 @@ on:
         description: Becomes var.cloudflare_api_token.
         required: false
       github-token:
-        description: Becomes var.github_token.
+        description: The GitHub provider's token (its GITHUB_TOKEN) when the broker is not used or gives none.
         required: false
 
 # No permissions block here or on the jobs: it would cap what the caller job grants (pull-requests, issues, id-token).
@@ -92,7 +92,6 @@ jobs:
       AWS_ACCESS_KEY_ID: ${{ secrets.state-access-key-id }}
       AWS_SECRET_ACCESS_KEY: ${{ secrets.state-secret-access-key }}
       TF_VAR_cloudflare_api_token: ${{ secrets.cloudflare-api-token }}
-      TF_VAR_github_token: ${{ secrets.github-token }}
       TAILSCALE_OAUTH_CLIENT_ID: ${{ inputs.tailscale-client-id }}
       TAILSCALE_AUDIENCE: ${{ inputs.tailscale-audience }}
       HAS_SECRETS: ${{ secrets.state-passphrase != '' }}
@@ -128,6 +127,8 @@ jobs:
       - name: Plan
         id: plan
         if: env.HAS_SECRETS == 'true'
+        env:
+          GITHUB_TOKEN: ${{ secrets.github-token }}
         run: |
           set +e
           tofu plan -input=false -no-color -lock=false 2>&1 \
