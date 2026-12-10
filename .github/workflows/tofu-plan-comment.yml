@@ -36,6 +36,10 @@ on:
         description: Audience of that federated identity (api.tailscale.com/<client ID>).
         type: string
         default: ''
+      identity-token-env:
+        description: With tailscale-audience, put GitHub's OIDC token for it in this variable instead of letting the provider ask (a root whose provider reads a named variable, such as TFC_WORKLOAD_IDENTITY_TOKEN).
+        type: string
+        default: ''
       state-directory:
         description: Folder on the runner that holds the state (a local backend). Set, the job stops unless it is mounted.
         type: string
@@ -87,7 +91,7 @@ jobs:
         }
       TF_VAR_cloudflare_api_token: ${{ secrets.cloudflare-api-token }}
       TAILSCALE_OAUTH_CLIENT_ID: ${{ inputs.tailscale-client-id }}
-      TAILSCALE_AUDIENCE: ${{ inputs.tailscale-audience }}
+      TAILSCALE_AUDIENCE: ${{ inputs.identity-token-env == '' && inputs.tailscale-audience || '' }}
       HAS_SECRETS: ${{ secrets.state-passphrase != '' }}
     steps:
       - name: Check for secrets
@@ -121,6 +125,24 @@ jobs:
           STATE_DIR: ${{ inputs.state-directory }}
         run: |
           mountpoint -q "$STATE_DIR" || { echo "::error::$STATE_DIR is not mounted on this runner."; exit 1; }
+
+      - uses: $/tofu-fallback
+        if: env.HAS_SECRETS == 'true'
+        with:
+          directory: ${{ inputs.directory }}
+
+      - name: Get the identity token the provider reads
+        if: inputs.identity-token-env != '' && inputs.tailscale-audience != '' && env.HAS_SECRETS == 'true'
+        working-directory: .
+        env:
+          NAME: ${{ inputs.identity-token-env }}
+          AUDIENCE: ${{ inputs.tailscale-audience }}
+        run: |
+          [[ "$NAME" =~ ^[A-Z_]+$ ]] || { echo "::error::identity-token-env must be a variable name."; exit 1; }
+          token=$(curl -fsS --max-time 20 -K <(printf 'header = "Authorization: Bearer %s"\n' "$ACTIONS_ID_TOKEN_REQUEST_TOKEN") \
+            "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=$AUDIENCE" | jq -er .value)
+          echo "::add-mask::$token"
+          echo "$NAME=$token" >> "$GITHUB_ENV"
 
       - name: Init
         if: env.HAS_SECRETS == 'true'

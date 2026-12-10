@@ -47,6 +47,10 @@ jobs:
           tofu_version: ${{ inputs.tofu-version }}
           tofu_wrapper: false
 
+      - uses: $/tofu-fallback
+        with:
+          directory: ${{ inputs.directory }}
+
       - name: Format check
         run: tofu fmt -check -recursive -diff
 

@@ -1,0 +1,127 @@
+name: Mirror HCP state
+
+# Copies the workspace's state from HCP Terraform into the fallback's encrypted local state, so a fallback plan starts from
+# what HCP last applied. Does nothing while a fallback apply has left the local state ahead (tofu-failback.yml). Run it
+# daily and after applies in HCP; it never writes to HCP.
+on:
+  workflow_call:
+    inputs:
+      directory:
+        description: Root directory (the one with the cloud block).
+        type: string
+        default: terraform
+      state-directory:
+        description: Folder on the runner that holds the fallback state.
+        type: string
+        required: true
+      terraform-version:
+        description: Terraform version. Keep it the same as the workspace's.
+        type: string
+        default: 1.17.2
+      tofu-version:
+        description: OpenTofu version.
+        type: string
+        default: 1.13.11
+      runs-on:
+        description: Runner label. Empty means the caller's vars.RUNNER, else ubuntu-26.04.
+        type: string
+        default: ''
+    secrets:
+      tf-api-token:
+        description: HCP Terraform token that can read (mirror) or write (failback) the workspace's state.
+        required: true
+      state-passphrase:
+        description: The fallback state's encryption passphrase.
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  mirror:
+    name: Copy the state
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ${{ inputs.runs-on || vars.RUNNER || 'ubuntu-26.04' }}
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    concurrency:
+      group: tofu-state-${{ inputs.directory }}
+      cancel-in-progress: false
+    defaults:
+      run:
+        shell: bash
+    env:
+      TF_IN_AUTOMATION: 'true'
+      TF_ENCRYPTION: |
+        key_provider "pbkdf2" "main" {
+          passphrase = "${{ secrets.state-passphrase }}"
+        }
+        method "aes_gcm" "main" {
+          keys = key_provider.pbkdf2.main
+        }
+        method "unencrypted" "plain" {}
+        state {
+          method = method.aes_gcm.main
+          fallback {
+            method = method.unencrypted.plain
+          }
+        }
+        remote_state_data_sources {
+          default {
+            method = method.aes_gcm.main
+          }
+        }
+    steps:
+      - name: Stop without the state folder
+        env:
+          STATE_DIR: ${{ inputs.state-directory }}
+        run: mountpoint -q "$STATE_DIR" || { echo "::error::$STATE_DIR is not mounted on this runner."; exit 1; }
+
+      # The same commit twice: HCP's root as it is, and a copy that OpenTofu runs against the local state.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          path: hcp
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          path: fallback
+
+      - name: Keep the CLI credentials in the job's temp folder
+        run: echo "TF_CLI_CONFIG_FILE=$RUNNER_TEMP/terraformrc" >> "$GITHUB_ENV"
+
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: ${{ inputs.terraform-version }}
+          cli_config_credentials_token: ${{ secrets.tf-api-token }}
+          terraform_wrapper: false
+
+      - uses: opentofu/setup-opentofu@a1320f892987e89d278cc92dc5adc984fb93aca4 # v2.0.2
+        with:
+          tofu_version: ${{ inputs.tofu-version }}
+          tofu_wrapper: false
+
+      - uses: $/tofu-fallback
+        with:
+          directory: fallback/${{ inputs.directory }}
+
+      - name: Copy HCP's state into the local one
+        env:
+          STATE_DIR: ${{ inputs.state-directory }}
+          TF_DIR: ${{ inputs.directory }}
+        run: |
+          if [ -e "$STATE_DIR/${GITHUB_REPOSITORY#*/}.fallback" ]; then
+            echo "::warning::The local state is ahead of HCP, so it is not overwritten. Run failback."
+            exit 0
+          fi
+          umask 077
+          state="$RUNNER_TEMP/hcp.tfstate"
+          trap 'rm -f "$state"' EXIT
+          (cd "hcp/$TF_DIR" && TF_ENCRYPTION='' terraform init -input=false -no-color > /dev/null &&
+            TF_ENCRYPTION='' terraform state pull > "$state")
+          jq -e '.lineage and (.serial > 0)' "$state" > /dev/null || { echo "::error::HCP returned no state."; exit 1; }
+          cd "fallback/$TF_DIR"
+          tofu init -input=false -no-color > /dev/null
+          tofu state push -force "$state"
+          echo "Copied serial $(jq .serial "$state")." >> "$GITHUB_STEP_SUMMARY"

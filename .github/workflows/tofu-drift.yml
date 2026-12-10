@@ -46,6 +46,10 @@ on:
         description: JSON array of the repos whose Actions variables the root manages.
         type: string
         default: ''
+      identity-token-env:
+        description: With tailscale-audience, put GitHub's OIDC token for it in this variable instead of letting the provider ask (a root whose provider reads a named variable, such as TFC_WORKLOAD_IDENTITY_TOKEN).
+        type: string
+        default: ''
       state-directory:
         description: Folder on the runner that holds the state (a local backend). Set, the job stops unless it is mounted.
         type: string
@@ -100,7 +104,7 @@ jobs:
         }
       TF_VAR_cloudflare_api_token: ${{ secrets.cloudflare-api-token }}
       TAILSCALE_OAUTH_CLIENT_ID: ${{ inputs.tailscale-client-id }}
-      TAILSCALE_AUDIENCE: ${{ inputs.tailscale-audience }}
+      TAILSCALE_AUDIENCE: ${{ inputs.identity-token-env == '' && inputs.tailscale-audience || '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -137,6 +141,23 @@ jobs:
           STATE_DIR: ${{ inputs.state-directory }}
         run: |
           mountpoint -q "$STATE_DIR" || { echo "::error::$STATE_DIR is not mounted on this runner."; exit 1; }
+
+      - uses: $/tofu-fallback
+        with:
+          directory: ${{ inputs.directory }}
+
+      - name: Get the identity token the provider reads
+        if: inputs.identity-token-env != '' && inputs.tailscale-audience != ''
+        working-directory: .
+        env:
+          NAME: ${{ inputs.identity-token-env }}
+          AUDIENCE: ${{ inputs.tailscale-audience }}
+        run: |
+          [[ "$NAME" =~ ^[A-Z_]+$ ]] || { echo "::error::identity-token-env must be a variable name."; exit 1; }
+          token=$(curl -fsS --max-time 20 -K <(printf 'header = "Authorization: Bearer %s"\n' "$ACTIONS_ID_TOKEN_REQUEST_TOKEN") \
+            "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=$AUDIENCE" | jq -er .value)
+          echo "::add-mask::$token"
+          echo "$NAME=$token" >> "$GITHUB_ENV"
 
       - name: Init
         run: tofu init -input=false -no-color

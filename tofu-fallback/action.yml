@@ -1,0 +1,23 @@
+name: Point an HCP Terraform root at OpenTofu's state
+description: >-
+  Turns a root written for HCP Terraform into one OpenTofu can run, for as long as the job lasts: copies
+  <root>/fallback/override.tf (which replaces the cloud block with a local backend) and fallback/imports.tf into the root, and
+  points the lock file at OpenTofu's registry, which serves the same provider releases, so the versions stay HCP's. A root
+  without a fallback folder is left as it is.
+
+inputs:
+  directory:
+    description: OpenTofu root directory.
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Apply the fallback files
+      shell: bash
+      working-directory: ${{ inputs.directory }}
+      run: |
+        test -d fallback || exit 0
+        cp fallback/override.tf fallback_override.tf
+        if [ -f fallback/imports.tf ]; then cp fallback/imports.tf fallback_imports.tf; fi
+        if [ -f .terraform.lock.hcl ]; then sed -i 's#registry\.terraform\.io/#registry.opentofu.org/#' .terraform.lock.hcl; fi
