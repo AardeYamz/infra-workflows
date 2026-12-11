@@ -60,7 +60,7 @@ addEventListener('DOMContentLoaded', async () => {
       { field: 'branch', flex: 2, minWidth: 160 },
       { colId: 'state', headerName: 'State', minWidth: 90, valueGetter: p => stateOf(p.data).label,
         filterValueGetter: p => stateOf(p.data).label, cellRenderer: p => badge(p.data) },
-      { field: 'sha', headerName: 'Commit', minWidth: 90, cellStyle: { fontFamily: 'var(--yl-mono, monospace)' } },
+      { field: 'sha', headerName: 'Commit', minWidth: 90, sortable: false, cellStyle: { fontFamily: 'var(--yl-mono, monospace)' } },
       { field: 'updated', headerName: 'Updated', minWidth: 150, filter: 'agDateColumnFilter', valueFormatter: p => new Date(p.value).toLocaleString() },
     ],
   });
