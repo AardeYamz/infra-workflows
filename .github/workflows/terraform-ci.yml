@@ -91,6 +91,8 @@ jobs:
       tailscale-client-id: ${{ vars.TAILSCALE_PLAN_CLIENT_ID }}
       tailscale-audience: ${{ vars.TAILSCALE_PLAN_AUDIENCE }}
       identity-token-env: TFC_WORKLOAD_IDENTITY_TOKEN
+      broker-url: ${{ inputs.broker-targets != '' && vars.BROKER_URL || '' }}
+      broker-targets: ${{ inputs.broker-targets }}
     secrets:
       tf-api-token: ${{ secrets.tf-api-token }}
       state-passphrase: ${{ secrets.state-passphrase }}
