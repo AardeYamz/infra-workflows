@@ -14,8 +14,12 @@ restore them from the project's Archive view.
 Needs the `gh` CLI, logged in with the `project` scope (gh auth refresh -s project).
 """
 import argparse
-import subprocess
+import os
 import sys
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+from common import ghcli  # noqa: E402
+from common.ghcli import first_line  # noqa: E402
 
 ITEMS = """query($p:ID!,$endCursor:String){node(id:$p){...on ProjectV2{items(first:100,after:$endCursor){
 pageInfo{hasNextPage endCursor} nodes{id isArchived content{__typename
@@ -24,12 +28,8 @@ CLOSED = ("CLOSED", "MERGED")
 
 
 def gh(*args, timeout=60):
-    """(returncode, stdout, stderr-or-stdout) of gh args."""
-    try:
-        r = subprocess.run(["gh", *args], capture_output=True, text=True, timeout=timeout)
-    except (OSError, subprocess.TimeoutExpired) as e:
-        return 1, "", str(e)
-    return r.returncode, r.stdout.strip(), (r.stderr.strip() or r.stdout.strip())
+    """(returncode, stdout, stderr-or-stdout) of gh args, waiting at most timeout seconds."""
+    return ghcli.gh(*args, timeout=timeout)
 
 
 def login():
@@ -57,10 +57,6 @@ def closed_items(project_id, include_prs):
     if code:
         raise RuntimeError(first_line(err))
     return [tuple(line.split("\t", 1)) for line in out.splitlines()]
-
-
-def first_line(text):
-    return text.splitlines()[0] if text else "error"
 
 
 def cmd_archive_closed(args):

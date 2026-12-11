@@ -12,11 +12,16 @@ owner=AardeYamz
 if [ $# -gt 0 ]; then
   repos=("$@")
 else
+  # Fail loudly: an unreadable list used to leave the loop empty and the run green, with nothing applied.
+  list=$(gh api -H 'Accept: application/vnd.github.raw' repos/AardeYamz/dev-repos/contents/repos.json --jq '.[].repo') ||
+    { echo "cannot read repos.json from dev-repos" >&2; exit 1; }
+  [ -n "$list" ] || { echo "repos.json lists no repos" >&2; exit 1; }
   repos=()
-  while read -r r; do repos+=("$r"); done < <(gh api -H 'Accept: application/vnd.github.raw' repos/AardeYamz/dev-repos/contents/repos.json | grep -oP '"repo": *"\K[^"]+')
+  while read -r r; do if [ -n "$r" ]; then repos+=("$r"); fi; done <<< "$list"
 fi
 
 for r in "${repos[@]}"; do
+  [[ $r =~ ^[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)?$ ]] || { echo "FAIL $r: not a repo name" >&2; failed=1; continue; }
   [[ $r == */* ]] || r="$owner/$r"
   if gh api -X PATCH "repos/$r" --input .github/repo-settings.json --silent \
     && allowed=$(gh api "repos/$r/actions/permissions" --jq .allowed_actions) \

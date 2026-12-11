@@ -10,7 +10,8 @@ runs:
 
     - name: Install the linter
       shell: bash
-      run: npm ci --prefix "$GITHUB_ACTION_PATH"
+      # --ignore-scripts: a compromised dependency must not run its install scripts in every caller's CI.
+      run: npm ci --ignore-scripts --no-audit --no-fund --prefix "$GITHUB_ACTION_PATH"
 
     # The linter lists the caller's files with `git ls-files`, so it runs in the caller's workspace.
     - name: Lint

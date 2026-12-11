@@ -122,6 +122,9 @@ jobs:
             if [ -n "$INDEX" ]; then keys=$(jq -r 'keys[]' "$INDEX"); grep -E -- "$PATTERN" <<< "$keys" >> versions.txt || true; fi
           fi
           [ "$TAGS" != true ] || git tag -l | grep -E -- "$PATTERN" >> versions.txt || true
+          # A folder, index key or tag name is one path part: a name with a separator or .. would reach outside $DIR.
+          grep -v -E '(^|/)\.\.(/|$)|/' versions.txt > versions.safe || true
+          mv versions.safe versions.txt
           sort -u -o versions.txt versions.txt
           sort -r versions.txt | head -n "$KEEP" > keep.txt
 

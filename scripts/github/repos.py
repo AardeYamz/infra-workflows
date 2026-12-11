@@ -51,13 +51,13 @@ import json
 import os
 import re
 import shutil
-import subprocess
 import sys
 import tempfile
 from pathlib import Path
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 from common import gitrepos  # noqa: E402
+from common.ghcli import first_line, gh  # noqa: E402
 from common.gitrepos import git  # noqa: E402
 
 BUILD_TRIGGER = "pull_request"
@@ -67,19 +67,6 @@ repositories(first:50,after:$endCursor,ownerAffiliations:OWNER,isArchived:false)
 nodes{name createdAt issues(states:OPEN){totalCount} pullRequests(states:OPEN){totalCount}
 defaultBranchRef{target{...on Commit{committedDate}}}
 refs(refPrefix:"refs/heads/",first:100){nodes{name target{...on Commit{committedDate}}}}}}}}"""
-
-
-def gh(*args):
-    """(returncode, stdout, stderr-or-stdout) of gh args."""
-    try:
-        r = subprocess.run(["gh", *args], capture_output=True, text=True)
-    except OSError as e:
-        return 127, "", str(e)
-    return r.returncode, r.stdout.strip(), (r.stderr.strip() or r.stdout.strip())
-
-
-def first_line(text, default="error"):
-    return text.splitlines()[0] if text else default
 
 
 def push_reason(text):

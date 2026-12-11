@@ -338,6 +338,13 @@ jobs:
           MAIN_OUTPUT: ${{ inputs.main-output }}
           MAIN_DEST: ${{ inputs.main-dest }}
         run: |
+          # A path outside site/ would let the copy below (and the data-only step's rm -rf) leave the deploy folder.
+          if [ -n "$MAIN_DEST" ]; then
+            case "/$MAIN_DEST/" in //*|*/../*) echo "::error::main-dest must be a folder inside site/"; exit 1 ;; esac
+          fi
+          if [ -n "$PR_PATH" ]; then
+            case "/$PR_PATH/" in //*|*/../*) echo "::error::pr-path must be a folder inside site/"; exit 1 ;; esac
+          fi
           mkdir -p site
           if test -n "$MAIN_OUTPUT"; then
             mkdir -p "site/$MAIN_DEST"; cp -r "$RUNNER_TEMP/main/." "site/$MAIN_DEST/"   # built by the main job
@@ -370,6 +377,12 @@ jobs:
           MAIN_DEST: ${{ inputs.main-dest }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
+          if [ -n "$MAIN_DEST" ]; then
+            case "/$MAIN_DEST/" in //*|*/../*) echo "::error::main-dest must be a folder inside site/"; exit 1 ;; esac
+          fi
+          if [ -n "$PR_PATH" ]; then
+            case "/$PR_PATH/" in //*|*/../*) echo "::error::pr-path must be a folder inside site/"; exit 1 ;; esac
+          fi
           read -ra paths <<< "$DATA"
           : > "$RUNNER_TEMP/live.txt"; : > "$RUNNER_TEMP/skipped.txt"
           prs=$(gh pr list --state open --limit 1000 --json number,headRefOid,isCrossRepository \

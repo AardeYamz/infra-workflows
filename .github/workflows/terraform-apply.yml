@@ -83,7 +83,9 @@ permissions:
 
 jobs:
   terraform:
-    # No permissions block: only a caller that grants contents: write can tag, and the fallback's manual apply need not.
+    # A tag needs contents: write. The caller's grant is the ceiling, so a read-only caller still gets only read.
+    permissions:
+      contents: write
     name: Tag for HCP Terraform
     if: >-
       inputs.engine == 'terraform' &&
