@@ -17,7 +17,10 @@
   main { padding-block: 1rem 1.5rem; }
   /* the grid takes the rest of the window (header, heading and paddings off) and scrolls its own rows; on a short
      window the page scrolls instead of squeezing it below 18rem */
-  #grid { height: calc(100vh - var(--yl-head-h, 5rem) - 6.25rem); height: calc(100dvh - var(--yl-head-h, 5rem) - 6.25rem); min-height: 18rem; }
+  #columns { display: flex; flex-wrap: wrap; gap: 0.25rem 1rem; margin: 0 0 0.75rem; padding: 0; border: 0; font-size: 0.875rem; }
+  #columns legend { float: left; margin-right: 1rem; padding: 0; color: var(--md-sys-color-on-surface-variant, inherit); font-weight: 600; }
+  #columns label { display: inline-flex; align-items: center; gap: 0.25rem; cursor: pointer; }
+  #grid { height: calc(100vh - var(--yl-head-h, 5rem) - 8.5rem); height: calc(100dvh - var(--yl-head-h, 5rem) - 8.5rem); min-height: 18rem; }
   a { color: var(--md-sys-color-primary, inherit); }
 
   .pr-state { display: inline-flex; align-items: center; padding: 0.0625rem 0.5rem; border: 1px solid currentColor; border-radius: var(--md-sys-shape-corner-full, 999px); font-size: 0.75rem; font-weight: 600; line-height: 1.5; white-space: nowrap; }
@@ -33,6 +36,7 @@
 </header>
 <main>
   <h2 class="yl-section-title">Open pull requests</h2>
+  <fieldset id="columns"><legend>Columns</legend></fieldset>
   <div id="grid"></div>
   <noscript><p>Open <a href="prs.json">prs.json</a> for the list.</p></noscript>
 </main>
