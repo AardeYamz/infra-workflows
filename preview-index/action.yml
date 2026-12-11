@@ -28,6 +28,9 @@ runs:
       run: |
         set -euo pipefail
         case "/$INDEX/" in //*|*/../*) echo "::error::index-path must be a folder inside site/"; exit 1 ;; esac
+        if [ -n "$PR_PATH" ]; then
+          case "/$PR_PATH/" in //*|*/../*) echo "::error::pr-path must be a folder inside site/"; exit 1 ;; esac
+        fi
         theme=$(jq -r '.version // empty' theme.json)
         [[ "$theme" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || { echo "::error::theme.json pins no yl-theme version"; exit 1; }
         dir="site/$INDEX"

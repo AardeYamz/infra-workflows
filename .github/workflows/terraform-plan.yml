@@ -297,32 +297,6 @@ jobs:
         run: |
           [ "$HAS_PAT" = true ] || { echo "::error::The broker gave no token and there is no github-token secret."; exit 1; }
 
-      - name: Stop without the state folder
-        if: inputs.state-directory != ''
-        working-directory: .
-        env:
-          STATE_DIR: ${{ inputs.state-directory }}
-        run: |
-          mountpoint -q "$STATE_DIR" || { echo "::error::$STATE_DIR is not mounted on this runner."; exit 1; }
-
-      - uses: $/tofu-fallback
-        with:
-          directory: ${{ inputs.directory }}
-          state-directory: ${{ inputs.state-directory || '/state' }}
-
-      - name: Get the identity token the provider reads
-        if: inputs.identity-token-env != '' && inputs.tailscale-audience != ''
-        working-directory: .
-        env:
-          NAME: ${{ inputs.identity-token-env }}
-          AUDIENCE: ${{ inputs.tailscale-audience }}
-        run: |
-          [[ "$NAME" =~ ^[A-Z_]+$ ]] || { echo "::error::identity-token-env must be a variable name."; exit 1; }
-          token=$(curl -fsS --max-time 20 -K <(printf 'header = "Authorization: Bearer %s"\n' "$ACTIONS_ID_TOKEN_REQUEST_TOKEN") \
-            "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=$AUDIENCE" | jq -er .value)
-          echo "::add-mask::$token"
-          echo "$NAME=$token" >> "$GITHUB_ENV"
-
       - name: Init
         if: env.HAS_SECRETS == 'true'
         run: tofu init -input=false -no-color

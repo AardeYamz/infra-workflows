@@ -60,7 +60,9 @@ runs:
           while read -r id; do
             gh api "repos/$GH_REPO/check-runs/$id/annotations" --jq '.[].message' || true
             # curl, not gh api: gh refuses to print a log that holds terminal escape sequences.
-            curl -fsSL -H "Authorization: Bearer $GH_TOKEN" "https://api.github.com/repos/$GH_REPO/actions/jobs/$id/logs" 2>/dev/null | tail -n 50 || true
+            # The token goes to curl through stdin, never its arguments (a process list shows those).
+            printf 'header = "Authorization: Bearer %s"\n' "$GH_TOKEN" |
+              curl -fsSL --proto =https -K - "https://api.github.com/repos/$GH_REPO/actions/jobs/$id/logs" 2>/dev/null | tail -n 50 || true
           done | grep -Eci 'runner has received a shutdown signal|lost communication with the server|was not acquired by runner' || true)
         if [ "$lost" = 0 ]; then
           echo "$NAME (run $RUN_ID) failed, but no job was lost with its runner; not re-running"

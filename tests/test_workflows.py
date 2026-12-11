@@ -178,12 +178,15 @@ class MergePolledTest(StepTest):
     def poll(self, *checks):
         rows = [{"workflow": w, "bucket": b, "name": "job"} for w, b in checks]
         return self.run_step("Wait for CI, then merge safe updates", PR_URL="url", REQUIRED="CI", METHOD="squash",
-                             WAIT_MINUTES="1", GITHUB_WORKFLOW="Auto-merge", FAKE_CHECKS=json.dumps(rows))
+                             WAIT_MINUTES="1", GITHUB_WORKFLOW="Auto-merge", FAKE_CHECKS=json.dumps(rows),
+                             FAKE_HEADS="abc")
 
     def test_merges_when_everything_else_passed(self):
         r = self.poll(("CI", "pass"), ("Other", "skipping"), ("Auto-merge", "pending"))
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertEqual(len(self.made(r, "pr", "merge")), 1)
+        (merge,) = self.made(r, "pr", "merge")
+        self.assertIn("--match-head-commit", merge)
+        self.assertIn("abc", merge)
 
     def test_never_merges_otherwise(self):
         for checks in ([("CI", "fail")], [("CI", "cancel")], [("CI", "pass"), ("Other", "fail")],

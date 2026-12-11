@@ -24,6 +24,7 @@ runs:
       run: |
         grep -qE '^[[:space:]]*cloud[[:space:]]*[{]' ./*.tf || exit 0
         [[ "$STATE_DIR" =~ ^/[A-Za-z0-9_./-]+$ ]] || { echo "::error::state-directory must be an absolute path."; exit 1; }
+        case "$STATE_DIR" in *..*) echo "::error::state-directory must not contain .."; exit 1 ;; esac
         printf 'terraform {\n  backend "local" {\n    path = "%s/%s.tfstate"\n  }\n}\n' "$STATE_DIR" "${GITHUB_REPOSITORY#*/}" \
           > fallback_backend_override.tf
         if [ -f fallback/override.tf ]; then cp fallback/override.tf fallback_override.tf; fi

@@ -328,10 +328,6 @@ class SyncPrTest(unittest.TestCase):
                                              need_changes=True), "empty")
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class ProjectsCliTest(unittest.TestCase):
     def test_archive_closed_is_a_dry_run_by_default(self):
         import projects

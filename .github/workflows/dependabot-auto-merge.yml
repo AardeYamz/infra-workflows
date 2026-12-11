@@ -55,6 +55,12 @@ permissions:
 
 jobs:
   auto-merge:
+    # A Dependabot PR only. fetch-metadata reports no update-type for any other PR, and the rule below takes a missing
+    # type as safe, so the guard belongs here and not only in the caller's `if:`.
+    if: >-
+      github.event_name == 'pull_request'
+      && github.event.pull_request.user.login == 'dependabot[bot]'
+      && github.event.pull_request.base.ref == github.event.repository.default_branch
     runs-on: ${{ inputs.runs-on || vars.RUNNER || 'ubuntu-26.04' }}
     timeout-minutes: 65   # a ceiling; the wait itself is bounded by the timeout-minutes input (max 60)
     permissions:
@@ -125,6 +131,9 @@ jobs:
         run: |
           case "$METHOD" in squash|merge|rebase) ;; *) echo "::error::merge-method must be squash, merge or rebase"; exit 1 ;; esac
           tries=$(( (WAIT_MINUTES > 60 ? 60 : WAIT_MINUTES) * 4 ))
+          # Merge only the commit whose checks this reads: a push during the wait lands nothing untested.
+          head=$(gh pr view "$PR_URL" --json headRefOid --jq .headRefOid)
+          [ -n "$head" ] || { echo "::error::Cannot read the PR's head commit."; exit 1; }
           for _ in $(seq 1 "$tries"); do
             checks=$(gh pr checks "$PR_URL" --json name,bucket,workflow 2>/dev/null || echo '[]')
             others=$(jq -c --arg self "$GITHUB_WORKFLOW" '[.[] | select(.workflow != $self)]' <<<"$checks")
@@ -134,7 +143,7 @@ jobs:
               exit 1
             fi
             if jq -e --arg req "$REQUIRED" 'any(.[]; .workflow == $req) and all(.[]; .bucket == "pass" or .bucket == "skipping")' <<<"$others" >/dev/null; then
-              gh pr merge "--$METHOD" "$PR_URL"
+              gh pr merge "--$METHOD" --match-head-commit "$head" "$PR_URL"
               exit 0
             fi
             sleep 15

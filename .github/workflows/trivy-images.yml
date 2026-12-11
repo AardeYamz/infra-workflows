@@ -91,6 +91,8 @@ jobs:
           mkdir -p "$RUNNER_TEMP/reports"
           fail=0; n=0
           while read -r image; do
+            # An image line that starts with - would reach trivy as an option, not an image name.
+            if [[ "$image" == -* ]]; then echo "::error::not an image name: $image"; fail=1; continue; fi
             n=$((n + 1))
             echo "::group::$image"
             if ! "$RUNNER_TEMP/trivy" image --image-src remote --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed \
