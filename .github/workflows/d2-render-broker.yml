@@ -1,0 +1,76 @@
+name: D2 render (broker)
+
+# Keeps the .svg beside each .d2 file current: on each open PR that changes a .d2 file, renders it with the pinned native d2
+# (d2-render/) and commits a changed picture to the PR branch. The push uses a one-hour App token from the token broker
+# (AardeYamz/infra-token-broker, grant `d2-render`: Contents and Pull requests write on this repo, from this file on main
+# only), so the push starts the PR's checks. Without that token it renders nothing. A name starting with `_` is an include and
+# gets no picture; a PR labelled `no-sync` or a draft is left alone.
+#
+# It runs from `workflow_run`, so main's copy of everything decides and nothing from a PR is run; only a PR's .d2 text is read.
+# Commit the first .svg yourself; an existing one is overwritten when the .d2 changes. Pair it with the check in the caller's CI
+# (the Diagram lint) so a stale picture is not merged by accident.
+#
+# Caller:
+#   on: # zizmor: ignore[dangerous-triggers]
+#     workflow_run:
+#       workflows: [CI]
+#       types: [requested]
+#   concurrency:
+#     group: d2-render
+#     cancel-in-progress: false
+#   permissions: {}
+#   jobs:
+#     render:
+#       permissions:
+#         contents: read
+#         pull-requests: read
+#         id-token: write    # proves to the broker which repo and workflow this is
+#       uses: AardeYamz/infra-workflows/.github/workflows/d2-render-broker.yml@<sha> # <tag>
+#       with:
+#         broker-url: ${{ vars.BROKER_URL }}
+on:
+  workflow_call:
+    inputs:
+      broker-url:
+        description: The broker's token address. Empty renders nothing.
+        type: string
+        default: ''
+      runs-on:
+        description: Runner label. Empty means the caller's vars.RUNNER, else ubuntu-26.04.
+        type: string
+        default: ''
+
+permissions: {}
+
+jobs:
+  render:
+    runs-on: ${{ inputs.runs-on || vars.RUNNER || 'ubuntu-26.04' }}
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
+      id-token: write
+    steps:
+      # The default branch, never a PR's code.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - id: broker
+        uses: $/broker-token
+        with:
+          url: ${{ inputs.broker-url }}
+          grant: d2-render
+          fallback-token: ${{ github.token }}
+
+      - name: No token from the broker
+        if: steps.broker.outputs.source != 'broker'
+        run: echo "::warning::No token from the broker; no picture was rendered."
+
+      - name: Render open PRs' diagrams
+        if: steps.broker.outputs.source == 'broker'
+        uses: $/d2-render
+        with:
+          token: ${{ steps.broker.outputs.token }}
