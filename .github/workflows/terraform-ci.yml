@@ -1,0 +1,136 @@
+name: Terraform CI
+
+# The whole Terraform part of CI for a root that HCP Terraform runs, with OpenTofu as the fallback (https://github.com/AardeYamz/infra-dns/blob/main/docs/opentofu-setup.md):
+#   lint            terraform and tofu fmt/validate
+#   engine          terraform (HCP, the primary) or tofu (HCP unavailable)
+#   plan            on a PR, one comment with the plan, from whichever engine
+#   release         on main: the tf-* tag HCP plans, or the fallback's saved plan
+# Repo variables are read from the caller: RUNNER, TF_ENGINE, BROKER_URL, TAILSCALE_(PLAN_)CLIENT_ID and _AUDIENCE.
+# Caller:
+#   jobs:
+#     terraform:
+#       needs: ci
+#       permissions:
+#         contents: write      # the tf-* tag
+#         pull-requests: write # the plan comment
+#         actions: read
+#         id-token: write      # the broker or Tailscale, in the fallback
+#       uses: AardeYamz/infra-workflows/.github/workflows/terraform-ci.yml@<sha> # <tag>
+#       secrets:
+#         tf-api-token: ${{ secrets.TF_API_TOKEN }}
+#         state-passphrase: ${{ secrets.STATE_PASSPHRASE }}
+on:
+  workflow_call:
+    inputs:
+      directory:
+        description: Root directory (the one with the cloud block).
+        type: string
+        default: terraform
+      state-directory:
+        description: Folder on the runner that holds the fallback state.
+        type: string
+        default: /state
+      broker-targets:
+        description: JSON array of the repos whose Actions variables the root manages. Set, the fallback's GitHub provider gets an App token from vars.BROKER_URL.
+        type: string
+        default: ''
+      paths:
+        description: Space-separated paths Terraform reads. A change to any of them gets a release.
+        type: string
+        default: terraform
+    secrets:
+      tf-api-token:
+        description: HCP Terraform token for the workspace.
+        required: false
+      state-passphrase:
+        description: The fallback state's encryption passphrase.
+        required: false
+      cloudflare-api-token:
+        description: var.cloudflare_api_token in the fallback, for main.
+        required: false
+      cloudflare-plan-api-token:
+        description: The same, read only, for PR plans and drift checks.
+        required: false
+      github-plan-token:
+        description: Read-only GitHub provider token for PR plans.
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/terraform-lint.yml
+    with:
+      directory: ${{ inputs.directory }}
+
+  engine:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/terraform-engine.yml
+    with:
+      directory: ${{ inputs.directory }}
+      state-directory: ${{ inputs.state-directory }}
+      force: ${{ vars.TF_ENGINE }}
+    secrets:
+      tf-api-token: ${{ secrets.tf-api-token }}
+
+  plan:
+    needs: engine
+    permissions:
+      contents: read
+      pull-requests: write
+      id-token: write
+    uses: ./.github/workflows/terraform-plan.yml
+    with:
+      engine: ${{ needs.engine.outputs.engine }}
+      directory: ${{ inputs.directory }}
+      state-directory: ${{ inputs.state-directory }}
+      tailscale-client-id: ${{ vars.TAILSCALE_PLAN_CLIENT_ID }}
+      tailscale-audience: ${{ vars.TAILSCALE_PLAN_AUDIENCE }}
+      identity-token-env: TFC_WORKLOAD_IDENTITY_TOKEN
+    secrets:
+      tf-api-token: ${{ secrets.tf-api-token }}
+      state-passphrase: ${{ secrets.state-passphrase }}
+      cloudflare-api-token: ${{ secrets.cloudflare-plan-api-token }}
+      github-token: ${{ secrets.github-plan-token }}
+
+  # Level the copy before OpenTofu plans main, so its plan is a real test of the fallback.
+  mirror:
+    needs: engine
+    if: needs.engine.outputs.engine == 'terraform' && github.event_name != 'pull_request'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/terraform-mirror.yml
+    with:
+      directory: ${{ inputs.directory }}
+      state-directory: ${{ inputs.state-directory }}
+    secrets:
+      tf-api-token: ${{ secrets.tf-api-token }}
+      state-passphrase: ${{ secrets.state-passphrase }}
+
+  apply:
+    needs: [engine, lint, mirror]
+    # A failed or skipped copy must not hold back HCP's release.
+    if: ${{ !cancelled() && needs.engine.result == 'success' && needs.lint.result == 'success' }}
+    permissions:
+      contents: write # the tf-* tag; the OpenTofu jobs take only what they declare
+      actions: read
+      id-token: write
+    uses: ./.github/workflows/terraform-apply.yml
+    with:
+      engine: ${{ needs.engine.outputs.engine }}
+      directory: ${{ inputs.directory }}
+      state-directory: ${{ inputs.state-directory }}
+      paths: ${{ inputs.paths }}
+      broker-url: ${{ inputs.broker-targets != '' && vars.BROKER_URL || '' }}
+      broker-targets: ${{ inputs.broker-targets }}
+      tailscale-client-id: ${{ vars.TAILSCALE_CLIENT_ID }}
+      tailscale-audience: ${{ vars.TAILSCALE_AUDIENCE }}
+      identity-token-env: TFC_WORKLOAD_IDENTITY_TOKEN
+    secrets:
+      tf-api-token: ${{ secrets.tf-api-token }}
+      state-passphrase: ${{ secrets.state-passphrase }}
+      cloudflare-api-token: ${{ secrets.cloudflare-api-token }}

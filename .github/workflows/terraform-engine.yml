@@ -1,0 +1,95 @@
+name: Terraform engine
+
+# Says which tool a run should use for a root with a cloud block: `terraform` (HCP Terraform, the primary) or `tofu` (OpenTofu
+# with the state on the runner, the fallback). It is tofu when HCP answers 4xx or 5xx or not at all, when a fallback apply has
+# left that state ahead of HCP (until terraform-failback.yml), or when `force` is tofu. A failed plan is not a reason: only HCP
+# being unavailable is. Without a token (Dependabot, forks) it says terraform, whose jobs skip themselves.
+# Caller:
+#   jobs:
+#     engine:
+#       permissions:
+#         contents: read
+#       uses: AardeYamz/infra-workflows/.github/workflows/terraform-engine.yml@<sha> # <tag>
+#       with:
+#         state-directory: /state
+#         force: ${{ vars.TF_ENGINE }}
+#       secrets:
+#         tf-api-token: ${{ secrets.TF_API_TOKEN }}
+#     plan:
+#       needs: engine
+#       if: needs.engine.outputs.engine == 'terraform'
+on:
+  workflow_call:
+    inputs:
+      directory:
+        description: Root directory (the one with the cloud block).
+        type: string
+        default: terraform
+      state-directory:
+        description: Folder on the runner that holds the fallback state.
+        type: string
+        default: ''
+      force:
+        description: tofu uses the fallback whatever HCP says (the repo variable TF_ENGINE).
+        type: string
+        default: ''
+      runs-on:
+        description: Runner label. Empty means the caller's vars.RUNNER, else ubuntu-26.04.
+        type: string
+        default: ''
+    secrets:
+      tf-api-token:
+        description: HCP Terraform token that can read the workspace.
+        required: false
+    outputs:
+      engine:
+        description: terraform or tofu.
+        value: ${{ jobs.engine.outputs.engine }}
+
+permissions:
+  contents: read
+
+jobs:
+  engine:
+    name: Pick
+    runs-on: ${{ inputs.runs-on || vars.RUNNER || 'ubuntu-26.04' }}
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      engine: ${{ steps.pick.outputs.engine }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Pick Terraform or OpenTofu
+        id: pick
+        shell: bash
+        env:
+          TF_DIR: ${{ inputs.directory }}
+          STATE_DIR: ${{ inputs.state-directory }}
+          FORCE: ${{ inputs.force }}
+          TF_API_TOKEN: ${{ secrets.tf-api-token }}
+        run: |
+          pick() { echo "engine=$1" >> "$GITHUB_OUTPUT"; echo "::notice title=Engine::$1: $2"; exit 0; }
+          [ "$FORCE" != tofu ] || pick tofu "forced by TF_ENGINE"
+          [ -z "$STATE_DIR" ] || [ ! -e "$STATE_DIR/${GITHUB_REPOSITORY#*/}.fallback" ] ||
+            pick tofu "a fallback apply has not been pushed back to HCP (run failback)"
+          [ -n "$TF_API_TOKEN" ] || pick terraform "no token to ask HCP with"
+          read -r org ws < <(cat "$TF_DIR"/*.tf | awk -F'"' '
+            /^[[:space:]]*cloud[[:space:]]*[{]/ { c = 1 }
+            c && !o && /^[[:space:]]*organization[[:space:]]*=/ { o = $2 }
+            c && /workspaces[[:space:]]*[{]/ { w = 1 }
+            w && !n && /(^|[{[:space:]])name[[:space:]]*=/ { n = $2 }
+            END { print o, n }') || true
+          [[ "$org" =~ ^[A-Za-z0-9_-]+$ && "$ws" =~ ^[A-Za-z0-9_-]+$ ]] ||
+            { echo "::error::No cloud block with an organization and a workspace name in $TF_DIR."; exit 1; }
+          code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 20 --retry 3 \
+            -K <(printf 'header = "Authorization: Bearer %s"\n' "$TF_API_TOKEN") \
+            "https://app.terraform.io/api/v2/organizations/$org/workspaces/$ws") || code=000
+          case "$code" in
+            2??) pick terraform "HCP answered $code" ;;
+            4??|5??|000) pick tofu "HCP answered $code" ;;
+            *) echo "::error::HCP answered $code, which is neither up nor down."; exit 1 ;;
+          esac

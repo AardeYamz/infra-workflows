@@ -1,13 +1,8 @@
 name: Terraform lint
 
-# Format check and validate for a Terraform root that runs elsewhere (HCP Terraform). No backend and no credentials: it
-# never plans. Pair it with terraform-release.yml so only linted commits are planned and applied.
-# Caller:
-#   jobs:
-#     terraform:
-#       permissions:
-#         contents: read
-#       uses: AardeYamz/infra-workflows/.github/workflows/terraform-lint.yml@<sha> # <tag>
+# Format check and validate, without a backend or credentials, under both tools, so the fallback does not rot:
+#   terraform   the root as HCP Terraform runs it
+#   tofu        the same root with the fallback's changes (tofu-fallback)
 on:
   workflow_call:
     inputs:
@@ -23,17 +18,21 @@ on:
         description: Runner label. Empty means the caller's vars.RUNNER, else ubuntu-26.04.
         type: string
         default: ''
+      tofu-version:
+        description: OpenTofu version.
+        type: string
+        default: 1.13.11
 
 permissions:
   contents: read
 
 jobs:
-  lint:
-    name: Format and validate
+  terraform:
+    name: Terraform
     runs-on: ${{ inputs.runs-on || vars.RUNNER || 'ubuntu-26.04' }}
-    timeout-minutes: 10
     permissions:
       contents: read
+    timeout-minutes: 10
     defaults:
       run:
         shell: bash
@@ -56,3 +55,36 @@ jobs:
 
       - name: Validate
         run: terraform validate
+
+  tofu:
+    name: OpenTofu
+    runs-on: ${{ inputs.runs-on || vars.RUNNER || 'ubuntu-26.04' }}
+    permissions:
+      contents: read
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: bash
+        working-directory: ${{ inputs.directory }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: opentofu/setup-opentofu@a1320f892987e89d278cc92dc5adc984fb93aca4 # v2.0.2
+        with:
+          tofu_version: ${{ inputs.tofu-version }}
+          tofu_wrapper: false
+
+      - uses: $/tofu-fallback
+        with:
+          directory: ${{ inputs.directory }}
+
+      - name: Format check
+        run: tofu fmt -check -recursive -diff
+
+      - name: Init without a backend
+        run: tofu init -backend=false -input=false
+
+      - name: Validate
+        run: tofu validate

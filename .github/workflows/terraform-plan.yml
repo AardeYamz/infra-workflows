@@ -1,0 +1,334 @@
+name: Terraform plan
+
+# A pull request's plan as one comment, emails redacted. OpenTofu plans every time, so the fallback is proven on each PR;
+# HCP plans too while it is the engine:
+#   terraform   a speculative plan in HCP Terraform
+#   tofu        OpenTofu against the state on the runner, unlocked, with read-only tokens (https://github.com/AardeYamz/infra-dns/blob/main/docs/opentofu-setup.md)
+on:
+  workflow_call:
+    inputs:
+      engine:
+        description: Which job runs - terraform (HCP, the primary) or tofu (the fallback), as terraform-engine.yml says.
+        type: string
+        default: terraform
+      directory:
+        description: Terraform root directory (the one with the cloud block).
+        type: string
+        default: terraform
+      terraform-version:
+        description: Terraform version. Keep it the same as the workspace's.
+        type: string
+        default: 1.17.2
+      runs-on:
+        description: Runner label. Empty means the caller's vars.RUNNER, else ubuntu-26.04.
+        type: string
+        default: ''
+      tofu-version:
+        description: OpenTofu version.
+        type: string
+        default: 1.13.11
+      tailscale-client-id:
+        description: Client ID of a Tailscale federated identity trusting GitHub's issuer. The caller job must grant id-token write.
+        type: string
+        default: ''
+      tailscale-audience:
+        description: Audience of that federated identity (api.tailscale.com/<client ID>).
+        type: string
+        default: ''
+      identity-token-env:
+        description: With tailscale-audience, put GitHub's OIDC token for it in this variable instead of letting the provider ask (a root whose provider reads a named variable, such as TFC_WORKLOAD_IDENTITY_TOKEN).
+        type: string
+        default: ''
+      state-directory:
+        description: Folder on the runner that holds the state (a local backend). Set, the job stops unless it is mounted.
+        type: string
+        default: ''
+    secrets:
+      tf-api-token:
+        description: HCP Terraform token that can plan the workspace.
+        required: false
+      state-passphrase:
+        description: State and plan encryption passphrase, 32 characters or more, without quotes, backslashes or dollar signs (openssl rand -base64 32).
+        required: false
+      cloudflare-api-token:
+        description: Becomes var.cloudflare_api_token.
+        required: false
+      github-token:
+        description: The GitHub provider's token (its GITHUB_TOKEN) when the broker is not used or gives none.
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  terraform:
+    name: Terraform
+    if: inputs.engine == 'terraform' && (github.event_name == 'pull_request')
+    runs-on: ${{ inputs.runs-on || vars.RUNNER || 'ubuntu-26.04' }}
+    permissions:
+      contents: read
+      pull-requests: write
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+        working-directory: ${{ inputs.directory }}
+    env:
+      HAS_TOKEN: ${{ secrets.tf-api-token != '' }}
+      TF_IN_AUTOMATION: 'true'
+    steps:
+      - name: Check for a token
+        if: env.HAS_TOKEN != 'true'
+        working-directory: .
+        env:
+          NO_SECRETS: ${{ github.actor == 'dependabot[bot]' || github.event.pull_request.head.repo.full_name != github.repository }}
+        run: |
+          if [ "$NO_SECRETS" = true ]; then
+            echo "::notice::Dependabot and fork PRs get no secrets, so no plan."
+          else
+            echo "::error::tf-api-token is empty, so nothing was planned. Set the caller's secret (usually TF_API_TOKEN)."
+            exit 1
+          fi
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: env.HAS_TOKEN == 'true'
+        with:
+          persist-credentials: false
+
+      # setup-terraform writes the token to ~/.terraformrc by default, which outlives the job on a runner that is reused
+      # (the self-hosted ones restart the same container) and so reaches the next job, Dependabot's included. The runner
+      # deletes RUNNER_TEMP after every job.
+      - name: Keep the CLI credentials in the job's temp folder
+        if: env.HAS_TOKEN == 'true'
+        working-directory: .
+        run: echo "TF_CLI_CONFIG_FILE=$RUNNER_TEMP/terraformrc" >> "$GITHUB_ENV"
+
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        if: env.HAS_TOKEN == 'true'
+        with:
+          terraform_version: ${{ inputs.terraform-version }}
+          cli_config_credentials_token: ${{ secrets.tf-api-token }}
+          terraform_wrapper: false
+
+      - name: Init
+        if: env.HAS_TOKEN == 'true'
+        run: terraform init -input=false -no-color
+
+      # -lock=false: a speculative plan never writes state, so it need not wait on a run holding the workspace lock.
+      # The raw output never reaches the log: it goes through the redaction first.
+      - name: Plan
+        id: plan
+        if: env.HAS_TOKEN == 'true'
+        run: |
+          set +e
+          terraform plan -input=false -no-color -lock=false 2>&1 \
+            | sed -E 's/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/<redacted>/g' > "$RUNNER_TEMP/plan.txt"
+          status=${PIPESTATUS[0]}
+          cat "$RUNNER_TEMP/plan.txt"
+          echo "status=$status" >> "$GITHUB_OUTPUT"
+
+      # One comment per PR and directory, found by its marker and updated in place.
+      - name: Comment the plan on the PR
+        if: env.HAS_TOKEN == 'true'
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          PLAN_FILE: ${{ runner.temp }}/plan.txt
+          PLAN_STATUS: ${{ steps.plan.outputs.status }}
+          TF_DIR: ${{ inputs.directory }}
+        with:
+          script: |
+            const fs = require('fs');
+            let plan = fs.readFileSync(process.env.PLAN_FILE, 'utf8');
+            // Drop the upload preamble; keep from the run link on.
+            const start = plan.indexOf('To view this run in a browser');
+            if (start > 0) plan = plan.slice(start);
+            if (plan.length > 60000) plan = '…(truncated)\n' + plan.slice(-60000);
+            const ok = process.env.PLAN_STATUS === '0';
+            const summary = !ok ? 'Plan failed.'
+              : (plan.match(/^(Plan: .*|No changes\..*)$/m) || [])[0]
+              || (/^Changes to Outputs:/m.test(plan) ? 'Only output values change; no infrastructure changes.' : 'Plan finished.');
+            const dir = process.env.TF_DIR;
+            const marker = `<!-- terraform-plan-comment:${dir} -->`;
+            const sha = context.payload.pull_request.head.sha.slice(0, 7);
+            const body = [
+              marker,
+              `### ${ok ? '✅' : '❌'} Terraform plan: \`${dir}\` (${sha})`,
+              summary,
+              '<details><summary>Plan output</summary>',
+              '',
+              '```',
+              plan.trim(),
+              '```',
+              '</details>',
+            ].join('\n');
+            const issue_number = context.issue.number;
+            const comments = await github.paginate(github.rest.issues.listComments, { ...context.repo, issue_number });
+            const existing = comments.find(c => c.user.login === 'github-actions[bot]' && c.body.startsWith(marker));
+            if (existing) {
+              await github.rest.issues.updateComment({ ...context.repo, comment_id: existing.id, body });
+            } else {
+              await github.rest.issues.createComment({ ...context.repo, issue_number, body });
+            }
+
+      - name: Fail if the plan failed
+        if: env.HAS_TOKEN == 'true' && steps.plan.outputs.status != '0'
+        working-directory: .
+        env:
+          PLAN_STATUS: ${{ steps.plan.outputs.status }}
+        run: |
+          echo "::error::terraform plan exited $PLAN_STATUS; see the PR comment or the log."
+          exit 1
+
+  tofu:
+    name: OpenTofu
+    if: github.event_name == 'pull_request'
+    runs-on: ${{ inputs.runs-on || vars.RUNNER || 'ubuntu-26.04' }}
+    permissions:
+      contents: read
+      pull-requests: write
+      id-token: write
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+        working-directory: ${{ inputs.directory }}
+    env:
+      TF_IN_AUTOMATION: 'true'
+      TF_ENCRYPTION: |
+        key_provider "pbkdf2" "main" {
+          passphrase = "${{ secrets.state-passphrase }}"
+        }
+        method "aes_gcm" "main" {
+          keys = key_provider.pbkdf2.main
+        }
+        state {
+          method   = method.aes_gcm.main
+          enforced = true
+        }
+        plan {
+          method   = method.aes_gcm.main
+          enforced = true
+        }
+        remote_state_data_sources {
+          default {
+            method = method.aes_gcm.main
+          }
+        }
+      TF_VAR_cloudflare_api_token: ${{ secrets.cloudflare-api-token }}
+      TAILSCALE_OAUTH_CLIENT_ID: ${{ inputs.tailscale-client-id }}
+      TAILSCALE_AUDIENCE: ${{ inputs.identity-token-env == '' && inputs.tailscale-audience || '' }}
+      HAS_SECRETS: ${{ secrets.state-passphrase != '' }}
+    steps:
+      - name: Check for secrets
+        if: env.HAS_SECRETS != 'true'
+        working-directory: .
+        env:
+          NO_SECRETS: ${{ github.actor == 'dependabot[bot]' || github.event.pull_request.head.repo.full_name != github.repository }}
+        run: |
+          if [ "$NO_SECRETS" = true ]; then
+            echo "::notice::Dependabot and fork PRs get no secrets, so no plan."
+          else
+            echo "::error::state-passphrase is empty, so nothing was planned."
+            exit 1
+          fi
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: env.HAS_SECRETS == 'true'
+        with:
+          persist-credentials: false
+
+      - uses: opentofu/setup-opentofu@a1320f892987e89d278cc92dc5adc984fb93aca4 # v2.0.2
+        if: env.HAS_SECRETS == 'true'
+        with:
+          tofu_version: ${{ inputs.tofu-version }}
+          tofu_wrapper: false
+
+      - name: Stop without the state folder
+        if: inputs.state-directory != '' && env.HAS_SECRETS == 'true'
+        working-directory: .
+        env:
+          STATE_DIR: ${{ inputs.state-directory }}
+        run: |
+          mountpoint -q "$STATE_DIR" || { echo "::error::$STATE_DIR is not mounted on this runner."; exit 1; }
+
+      - uses: $/tofu-fallback
+        if: env.HAS_SECRETS == 'true'
+        with:
+          directory: ${{ inputs.directory }}
+          state-directory: ${{ inputs.state-directory || '/state' }}
+
+      - name: Get the identity token the provider reads
+        if: inputs.identity-token-env != '' && inputs.tailscale-audience != '' && env.HAS_SECRETS == 'true'
+        working-directory: .
+        env:
+          NAME: ${{ inputs.identity-token-env }}
+          AUDIENCE: ${{ inputs.tailscale-audience }}
+        run: |
+          [[ "$NAME" =~ ^[A-Z_]+$ ]] || { echo "::error::identity-token-env must be a variable name."; exit 1; }
+          token=$(curl -fsS --max-time 20 -K <(printf 'header = "Authorization: Bearer %s"\n' "$ACTIONS_ID_TOKEN_REQUEST_TOKEN") \
+            "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=$AUDIENCE" | jq -er .value)
+          echo "::add-mask::$token"
+          echo "$NAME=$token" >> "$GITHUB_ENV"
+
+      - name: Init
+        if: env.HAS_SECRETS == 'true'
+        run: tofu init -input=false -no-color
+
+      - name: Plan
+        id: plan
+        if: env.HAS_SECRETS == 'true'
+        env:
+          GITHUB_TOKEN: ${{ secrets.github-token }}
+        run: |
+          set +e
+          tofu plan -input=false -no-color -lock=false 2>&1 \
+            | sed -E 's/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/<redacted>/g' > "$RUNNER_TEMP/plan.txt"
+          status=${PIPESTATUS[0]}
+          cat "$RUNNER_TEMP/plan.txt"
+          echo "status=$status" >> "$GITHUB_OUTPUT"
+
+      - name: Comment the plan on the PR
+        if: env.HAS_SECRETS == 'true'
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          PLAN_FILE: ${{ runner.temp }}/plan.txt
+          PLAN_STATUS: ${{ steps.plan.outputs.status }}
+          TF_DIR: ${{ inputs.directory }}
+        with:
+          script: |
+            const fs = require('fs');
+            let plan = fs.readFileSync(process.env.PLAN_FILE, 'utf8');
+            if (plan.length > 60000) plan = '…(truncated)\n' + plan.slice(-60000);
+            const ok = process.env.PLAN_STATUS === '0';
+            const summary = !ok ? 'Plan failed.'
+              : (plan.match(/^(Plan: .*|No changes\..*)$/m) || [])[0]
+              || (/^Changes to Outputs:/m.test(plan) ? 'Only output values change; no infrastructure changes.' : 'Plan finished.');
+            const dir = process.env.TF_DIR;
+            const marker = `<!-- terraform-plan-comment-tofu:${dir} -->`;
+            const sha = context.payload.pull_request.head.sha.slice(0, 7);
+            const body = [
+              marker,
+              `### ${ok ? '✅' : '❌'} OpenTofu plan: \`${dir}\` (${sha})`,
+              summary,
+              '<details><summary>Plan output</summary>',
+              '',
+              '````',
+              plan.trim(),
+              '````',
+              '</details>',
+            ].join('\n');
+            const issue_number = context.issue.number;
+            const comments = await github.paginate(github.rest.issues.listComments, { ...context.repo, issue_number });
+            const existing = comments.find(c => c.user.login === 'github-actions[bot]' && c.body.startsWith(marker));
+            if (existing) {
+              await github.rest.issues.updateComment({ ...context.repo, comment_id: existing.id, body });
+            } else {
+              await github.rest.issues.createComment({ ...context.repo, issue_number, body });
+            }
+
+      - name: Fail if the plan failed
+        if: env.HAS_SECRETS == 'true' && steps.plan.outputs.status != '0'
+        working-directory: .
+        run: |
+          echo "::error::tofu plan failed; see the PR comment or the log."
+          exit 1

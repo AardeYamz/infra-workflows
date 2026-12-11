@@ -1,29 +1,15 @@
 name: Terraform drift check
 
-# Runs a speculative plan of the default branch in HCP Terraform and reports any pending change in one issue. A plan
-# differs from "No changes" when someone edited the live system by hand, or when a merged change is still waiting to be
-# confirmed. The issue is opened (and assigned to the repo owner) on the first drift, its body is rewritten on later runs,
-# and it is closed by the first clean run. Nothing is ever applied. The job fails only when the check itself fails.
-# Email addresses are redacted from the log and the issue.
-#
-# tf-api-token: an HCP Terraform token that can plan the workspace (the one terraform-plan-comment.yml uses).
-# Caller:
-#   on:
-#     schedule:
-#       - cron: '17 6 * * *'
-#         timezone: America/New_York
-#     workflow_dispatch:
-#   jobs:
-#     drift:
-#       permissions:
-#         contents: read
-#         issues: write
-#       uses: AardeYamz/infra-workflows/.github/workflows/terraform-drift.yml@<sha> # <tag>
-#       secrets:
-#         tf-api-token: ${{ secrets.TF_API_TOKEN }}
+# Plans the default branch without applying and keeps one issue about pending changes. `engine` says which tool is primary:
+#   terraform   the check in HCP Terraform
+#   tofu        every time: the same check with OpenTofu against the copy of the state, so the fallback is proven (https://github.com/AardeYamz/infra-dns/blob/main/docs/opentofu-setup.md)
 on:
   workflow_call:
     inputs:
+      engine:
+        description: Which job runs - terraform (HCP, the primary) or tofu (the fallback), as terraform-engine.yml says.
+        type: string
+        default: terraform
       directory:
         description: Terraform root directory (the one with the cloud block).
         type: string
@@ -36,23 +22,60 @@ on:
         description: Runner label. Empty means the caller's vars.RUNNER, else ubuntu-26.04.
         type: string
         default: ''
+      tofu-version:
+        description: OpenTofu version.
+        type: string
+        default: 1.13.11
+      tailscale-client-id:
+        description: Client ID of a Tailscale federated identity trusting GitHub's issuer. The caller job must grant id-token write.
+        type: string
+        default: ''
+      tailscale-audience:
+        description: Audience of that federated identity (api.tailscale.com/<client ID>).
+        type: string
+        default: ''
+      broker-url:
+        description: Token broker address. Set, the GitHub provider gets an App token for broker-targets; the caller job must grant id-token write.
+        type: string
+        default: ''
+      broker-targets:
+        description: JSON array of the repos whose Actions variables the root manages.
+        type: string
+        default: ''
+      identity-token-env:
+        description: With tailscale-audience, put GitHub's OIDC token for it in this variable instead of letting the provider ask (a root whose provider reads a named variable, such as TFC_WORKLOAD_IDENTITY_TOKEN).
+        type: string
+        default: ''
+      state-directory:
+        description: Folder on the runner that holds the state (a local backend). Set, the job stops unless it is mounted.
+        type: string
+        default: ''
     secrets:
       tf-api-token:
         description: HCP Terraform token that can plan the workspace.
-        required: true
+        required: false
+      state-passphrase:
+        description: State and plan encryption passphrase, 32 characters or more, without quotes, backslashes or dollar signs (openssl rand -base64 32).
+        required: false
+      cloudflare-api-token:
+        description: Becomes var.cloudflare_api_token.
+        required: false
+      github-token:
+        description: The GitHub provider's token (its GITHUB_TOKEN) when the broker is not used or gives none.
+        required: false
 
 permissions:
   contents: read
 
 jobs:
-  drift:
-    name: Drift check
-    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+  terraform:
+    name: Terraform
+    if: inputs.engine == 'terraform' && (github.ref == format('refs/heads/{0}', github.event.repository.default_branch))
     runs-on: ${{ inputs.runs-on || vars.RUNNER || 'ubuntu-26.04' }}
-    timeout-minutes: 20
     permissions:
       contents: read
-      issues: write # the drift issue
+      issues: write
+    timeout-minutes: 20
     concurrency:
       group: terraform-drift-${{ inputs.directory }}
       cancel-in-progress: false
@@ -121,6 +144,160 @@ jobs:
             echo
             echo "Either the live system was changed outside Terraform, or a merged change still waits for confirmation."
             echo "Fix it in code or confirm the waiting run. Check before applying: an apply reverts manual edits."
+            echo
+            echo '````'
+            tail -c 60000 "$RUNNER_TEMP/plan.txt"
+            echo
+            echo '````'
+          } > "$body"
+          if [ -n "$number" ]; then
+            gh issue edit "$number" --body-file "$body"
+          else
+            gh issue create --title "$title" --body-file "$body" --assignee "$OWNER"
+          fi
+          echo "::warning::Drift found; see the issue \"$title\"."
+
+  tofu:
+    name: OpenTofu
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ${{ inputs.runs-on || vars.RUNNER || 'ubuntu-26.04' }}
+    permissions:
+      contents: read
+      issues: write
+      id-token: write
+    timeout-minutes: 20
+    concurrency:
+      group: terraform-drift-tofu-${{ inputs.directory }}
+      cancel-in-progress: false
+    defaults:
+      run:
+        shell: bash
+        working-directory: ${{ inputs.directory }}
+    env:
+      TF_IN_AUTOMATION: 'true'
+      TF_ENCRYPTION: |
+        key_provider "pbkdf2" "main" {
+          passphrase = "${{ secrets.state-passphrase }}"
+        }
+        method "aes_gcm" "main" {
+          keys = key_provider.pbkdf2.main
+        }
+        state {
+          method   = method.aes_gcm.main
+          enforced = true
+        }
+        plan {
+          method   = method.aes_gcm.main
+          enforced = true
+        }
+        remote_state_data_sources {
+          default {
+            method = method.aes_gcm.main
+          }
+        }
+      TF_VAR_cloudflare_api_token: ${{ secrets.cloudflare-api-token }}
+      TAILSCALE_OAUTH_CLIENT_ID: ${{ inputs.tailscale-client-id }}
+      TAILSCALE_AUDIENCE: ${{ inputs.identity-token-env == '' && inputs.tailscale-audience || '' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: opentofu/setup-opentofu@a1320f892987e89d278cc92dc5adc984fb93aca4 # v2.0.2
+        with:
+          tofu_version: ${{ inputs.tofu-version }}
+          tofu_wrapper: false
+
+      - name: Get a token for the repo variables
+        if: inputs.broker-url != ''
+        id: broker
+        uses: $/broker-token
+        with:
+          url: ${{ inputs.broker-url }}
+          grant: access-aud-read
+          targets: ${{ inputs.broker-targets }}
+          fallback-token: ${{ secrets.github-token || github.token }}
+
+      # GITHUB_TOKEN cannot read other repos' variables: the provider would take them for deleted and plan to create them.
+      - name: Stop without a token for the repo variables
+        if: inputs.broker-url != '' && steps.broker.outputs.source != 'broker'
+        working-directory: .
+        env:
+          HAS_PAT: ${{ secrets.github-token != '' }}
+        run: |
+          [ "$HAS_PAT" = true ] || { echo "::error::The broker gave no token and there is no github-token secret."; exit 1; }
+
+      - name: Stop without the state folder
+        if: inputs.state-directory != ''
+        working-directory: .
+        env:
+          STATE_DIR: ${{ inputs.state-directory }}
+        run: |
+          mountpoint -q "$STATE_DIR" || { echo "::error::$STATE_DIR is not mounted on this runner."; exit 1; }
+
+      - uses: $/tofu-fallback
+        with:
+          directory: ${{ inputs.directory }}
+          state-directory: ${{ inputs.state-directory || '/state' }}
+
+      - name: Get the identity token the provider reads
+        if: inputs.identity-token-env != '' && inputs.tailscale-audience != ''
+        working-directory: .
+        env:
+          NAME: ${{ inputs.identity-token-env }}
+          AUDIENCE: ${{ inputs.tailscale-audience }}
+        run: |
+          [[ "$NAME" =~ ^[A-Z_]+$ ]] || { echo "::error::identity-token-env must be a variable name."; exit 1; }
+          token=$(curl -fsS --max-time 20 -K <(printf 'header = "Authorization: Bearer %s"\n' "$ACTIONS_ID_TOKEN_REQUEST_TOKEN") \
+            "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=$AUDIENCE" | jq -er .value)
+          echo "::add-mask::$token"
+          echo "$NAME=$token" >> "$GITHUB_ENV"
+
+      - name: Init
+        run: tofu init -input=false -no-color
+
+      # -detailed-exitcode: 0 no changes, 1 error, 2 changes pending.
+      - name: Plan
+        id: plan
+        env:
+          GITHUB_TOKEN: ${{ steps.broker.outputs.token || secrets.github-token }}
+        run: |
+          set +e
+          tofu plan -input=false -no-color -lock=false -detailed-exitcode 2>&1 \
+            | sed -E 's/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/<redacted>/g' > "$RUNNER_TEMP/plan.txt"
+          status=${PIPESTATUS[0]}
+          cat "$RUNNER_TEMP/plan.txt"
+          echo "status=$status" >> "$GITHUB_OUTPUT"
+
+      - name: Report in an issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          OWNER: ${{ github.repository_owner }}
+          STATUS: ${{ steps.plan.outputs.status }}
+          TF_DIR: ${{ inputs.directory }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          if [ "$STATUS" != 0 ] && [ "$STATUS" != 2 ]; then
+            echo "::error::tofu plan exited $STATUS, so drift is unknown; see the log."
+            exit 1
+          fi
+          title="OpenTofu drift: $TF_DIR"
+          number=$(gh issue list --state open --author 'app/github-actions' --limit 200 --json number,title |
+            jq -r --arg t "$title" '[.[] | select(.title == $t) | .number] | first // empty')
+          if [ "$STATUS" = 0 ]; then
+            echo "No drift." | tee -a "$GITHUB_STEP_SUMMARY"
+            if [ -n "$number" ]; then
+              gh issue close "$number" --comment "A later check found no changes: $RUN_URL"
+            fi
+            exit 0
+          fi
+          body="$RUNNER_TEMP/issue.md"
+          {
+            echo "The plan of the default branch has pending changes ([run]($RUN_URL))."
+            echo
+            echo "Either the live system was changed outside OpenTofu, or a merged change still waits to be applied."
+            echo "Fix it in code or apply the saved plan. Check before applying: an apply reverts manual edits."
             echo
             echo '````'
             tail -c 60000 "$RUNNER_TEMP/plan.txt"
