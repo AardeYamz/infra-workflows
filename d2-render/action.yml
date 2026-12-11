@@ -22,7 +22,6 @@ runs:
         echo "$SHA256  $RUNNER_TEMP/d2.tar.gz" | sha256sum -c -
         mkdir "$RUNNER_TEMP/d2"
         tar -xzf "$RUNNER_TEMP/d2.tar.gz" -C "$RUNNER_TEMP/d2" --strip-components=1
-        echo "$RUNNER_TEMP/d2/bin" >> "$GITHUB_PATH"
         "$RUNNER_TEMP/d2/bin/d2" --version
 
     - name: Render
@@ -32,4 +31,4 @@ runs:
         GH_REPO: ${{ github.repository }}
         BASE: ${{ github.event.repository.default_branch }}
         SCRIPT: ${{ github.action_path }}/render.sh
-      run: bash "$SCRIPT"
+      run: PATH="$RUNNER_TEMP/d2/bin:$PATH" bash "$SCRIPT"
