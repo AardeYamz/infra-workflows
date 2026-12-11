@@ -1,4 +1,4 @@
-# infra-workflows
+# Shared GitHub Actions Workflows (infra-workflows)
 
 [![Self-test](https://github.com/AardeYamz/infra-workflows/actions/workflows/selftest.yml/badge.svg)](https://github.com/AardeYamz/infra-workflows/actions/workflows/selftest.yml)
 [![Release](https://img.shields.io/github/v/release/AardeYamz/infra-workflows?sort=semver&logo=github)](https://github.com/AardeYamz/infra-workflows/releases/latest)
