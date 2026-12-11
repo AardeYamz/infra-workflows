@@ -43,6 +43,14 @@ on:
         description: Folder on the runner that holds the state (a local backend). Set, the job stops unless it is mounted.
         type: string
         default: ''
+      broker-url:
+        description: Token broker address. Set, the GitHub provider gets an App token for broker-targets; the caller job must grant id-token write.
+        type: string
+        default: ''
+      broker-targets:
+        description: JSON array of the repos whose Actions variables the root manages.
+        type: string
+        default: ''
     secrets:
       tf-api-token:
         description: HCP Terraform token that can plan the workspace.
@@ -270,6 +278,51 @@ jobs:
           echo "::add-mask::$token"
           echo "$NAME=$token" >> "$GITHUB_ENV"
 
+      - name: Get a token for the repo variables
+        if: inputs.broker-url != '' && env.HAS_SECRETS == 'true'
+        id: broker
+        uses: $/broker-token
+        with:
+          url: ${{ inputs.broker-url }}
+          grant: access-aud-pr
+          targets: ${{ inputs.broker-targets }}
+          fallback-token: ${{ secrets.github-token || github.token }}
+
+      # GITHUB_TOKEN cannot read other repos' variables: the provider would take them for deleted and plan to create them.
+      - name: Stop without a token for the repo variables
+        if: inputs.broker-url != '' && env.HAS_SECRETS == 'true' && steps.broker.outputs.source != 'broker'
+        working-directory: .
+        env:
+          HAS_PAT: ${{ secrets.github-token != '' }}
+        run: |
+          [ "$HAS_PAT" = true ] || { echo "::error::The broker gave no token and there is no github-token secret."; exit 1; }
+
+      - name: Stop without the state folder
+        if: inputs.state-directory != ''
+        working-directory: .
+        env:
+          STATE_DIR: ${{ inputs.state-directory }}
+        run: |
+          mountpoint -q "$STATE_DIR" || { echo "::error::$STATE_DIR is not mounted on this runner."; exit 1; }
+
+      - uses: $/tofu-fallback
+        with:
+          directory: ${{ inputs.directory }}
+          state-directory: ${{ inputs.state-directory || '/state' }}
+
+      - name: Get the identity token the provider reads
+        if: inputs.identity-token-env != '' && inputs.tailscale-audience != ''
+        working-directory: .
+        env:
+          NAME: ${{ inputs.identity-token-env }}
+          AUDIENCE: ${{ inputs.tailscale-audience }}
+        run: |
+          [[ "$NAME" =~ ^[A-Z_]+$ ]] || { echo "::error::identity-token-env must be a variable name."; exit 1; }
+          token=$(curl -fsS --max-time 20 -K <(printf 'header = "Authorization: Bearer %s"\n' "$ACTIONS_ID_TOKEN_REQUEST_TOKEN") \
+            "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=$AUDIENCE" | jq -er .value)
+          echo "::add-mask::$token"
+          echo "$NAME=$token" >> "$GITHUB_ENV"
+
       - name: Init
         if: env.HAS_SECRETS == 'true'
         run: tofu init -input=false -no-color
@@ -278,7 +331,7 @@ jobs:
         id: plan
         if: env.HAS_SECRETS == 'true'
         env:
-          GITHUB_TOKEN: ${{ secrets.github-token }}
+          GITHUB_TOKEN: ${{ steps.broker.outputs.token || secrets.github-token }}
         run: |
           set +e
           tofu plan -input=false -no-color -lock=false 2>&1 \
