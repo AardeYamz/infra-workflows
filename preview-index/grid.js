@@ -23,7 +23,16 @@ addEventListener('DOMContentLoaded', async () => {
     return span;
   };
 
-  agGrid.createGrid(document.getElementById('grid'), {
+  // Which columns show: a row of checkboxes above the grid. Author is off by default (mostly one person); the choice is
+  // remembered in this browser.
+  const KEY = 'pr-previews-columns';
+  const OFF_BY_DEFAULT = ['author'];
+  const load = () => { try { return JSON.parse(localStorage.getItem(KEY)); } catch { return null; } };
+  const save = hidden => { try { localStorage.setItem(KEY, JSON.stringify(hidden)); } catch { /* private window: not remembered */ } };
+  const saved = load();
+  const hidden = new Set(Array.isArray(saved) ? saved : OFF_BY_DEFAULT);
+
+  const api = agGrid.createGrid(document.getElementById('grid'), {
     theme: agGrid.themeQuartz.withParams({
       accentColor: 'var(--md-sys-color-primary)',
       backgroundColor: 'var(--md-sys-color-surface-container)',
@@ -62,4 +71,21 @@ addEventListener('DOMContentLoaded', async () => {
       { field: 'updated', headerName: 'Updated', flex: 1, minWidth: 185, filter: 'agDateColumnFilter', valueFormatter: p => new Date(p.value).toLocaleString() },
     ],
   });
+
+  const picker = document.getElementById('columns');
+  for (const col of api.getColumns()) {
+    const id = col.getColId();
+    const label = document.createElement('label');
+    const box = document.createElement('input');
+    box.type = 'checkbox';
+    box.checked = !hidden.has(id);
+    box.addEventListener('change', () => {
+      box.checked ? hidden.delete(id) : hidden.add(id);
+      api.setColumnsVisible([id], box.checked);
+      save([...hidden]);
+    });
+    label.append(box, ' ', col.getColDef().headerName ?? id);
+    picker.append(label);
+  }
+  api.setColumnsVisible([...hidden], false);
 });
