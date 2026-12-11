@@ -120,6 +120,16 @@ on:
         description: Where the default branch is staged under `site/`. Empty is the site root.
         type: string
         default: ''
+      index-path:
+        description: >-
+          Folder under `site/` for a page listing the open PRs' previews (preview-index); `.` is the site root. Empty for none.
+          Needs a theme.json in the repo root.
+        type: string
+        default: ''
+      index-title:
+        description: Title of the index-path page.
+        type: string
+        default: PR previews
       stage-command:
         description: Command run after staging and before deploying (index page, headers). Gets the staged PR numbers in `site/.previews` (`<n> <sha7>` per line); delete nothing outside `site/`.
         type: string
@@ -389,6 +399,15 @@ jobs:
             fi
           done <<< "$prs"
           cp "$RUNNER_TEMP/live.txt" site/.previews   # for stage-command; deleted before the deploy
+
+      # `$/` is this repo at the commit of this file, not the caller's checkout.
+      - name: List the previews
+        if: inputs.index-path != ''
+        uses: $/preview-index
+        with:
+          path: ${{ inputs.index-path }}
+          pr-path: ${{ inputs.pr-path }}
+          title: ${{ inputs.index-title }}
 
       - name: Stage extras
         if: inputs.stage-command != ''

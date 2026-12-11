@@ -484,6 +484,56 @@ class PreviewDataOnlyTest(StepTest):
             self.assertEqual(read(os.path.join(temp, "skipped.txt")), f"3 {broken[:7]} run")
 
 
+class PreviewIndexTest(StepTest):
+    def build(self, path, pr_path, previews, open_prs, theme='{"version": "v1"}', title="A & B"):
+        with tempfile.TemporaryDirectory() as root:
+            temp, bin_dir, site = (os.path.join(root, d) for d in ("temp", "bin", "site"))
+            for d in (temp, bin_dir, site):
+                os.mkdir(d)
+            for name, content in (("theme.json", theme), ("site/.previews", previews), ("open.json", json.dumps(open_prs))):
+                with open(os.path.join(root, name), "w", encoding="utf-8") as f:
+                    f.write(content)
+            with open(os.path.join(bin_dir, "gh"), "w", encoding="utf-8") as f:
+                f.write(f"#!/bin/sh\ncat {os.path.join(root, 'open.json')}\n")
+            os.chmod(os.path.join(bin_dir, "gh"), 0o755)
+            env = {**os.environ, "PATH": bin_dir + os.pathsep + os.environ["PATH"], "RUNNER_TEMP": temp, "INDEX": path,
+                   "PR_PATH": pr_path, "TITLE": title,
+                   "SRC": os.path.join(WORKFLOWS, "..", "..", "preview-index")}
+            r = subprocess.run(["bash", "-c", action_script("preview-index")], cwd=root, env=env, capture_output=True,
+                               text=True)
+            files = {}
+            for name in ("index.html", "prs.json"):
+                file = os.path.join(site, path, name)
+                if os.path.exists(file):
+                    with open(file, encoding="utf-8") as f:
+                        files[name] = f.read()
+            return r, files
+
+    def pr(self, number, draft=False):
+        return {"number": number, "title": f"T{number}", "author": {"login": "me"}, "headRefName": "b", "isDraft": draft,
+                "updatedAt": "2026-01-01T00:00:00Z", "url": "u"}
+
+    def test_lists_only_open_prs_with_a_preview(self):
+        r, files = self.build("a/pulls", "a/pull/{n}", "12 abc1234\n7 deadbee\n", [self.pr(12, True), self.pr(13)])
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        rows = json.loads(files["prs.json"])
+        self.assertEqual([(x["number"], x["sha"], x["draft"], x["preview"]) for x in rows],
+                         [(12, "abc1234", True, "../pull/12/")])
+        self.assertIn("<title>A & B</title>", files["index.html"])
+        self.assertIn("/v1/yl-theme.css", files["index.html"])
+        self.assertNotIn("{{", files["index.html"])
+
+    def test_page_at_the_site_root(self):
+        r, files = self.build(".", "pr-{n}", "12 abc1234\n", [self.pr(12)])
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(json.loads(files["prs.json"])[0]["preview"], "pr-12/")
+
+    def test_refuses_a_folder_outside_site_and_a_missing_theme(self):
+        for path in ("../x", "/x", "a/../.."):
+            self.assertEqual(self.build(path, "pr-{n}", "", [])[0].returncode, 1, path)
+        self.assertEqual(self.build(".", "pr-{n}", "", [], theme="{}")[0].returncode, 1)
+
+
 class CloudflareDeployTest(StepTest):
     def deploy(self, **env):
         base = {"CLOUDFLARE_API_TOKEN": "tok", "CLOUDFLARE_ACCOUNT_ID": "acc", "WRANGLER_VERSION": "1.2.3",
