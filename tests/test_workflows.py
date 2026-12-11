@@ -449,7 +449,7 @@ class PreviewDataOnlyTest(StepTest):
 
             git("init", "-qb", "main")
             write("src/page", "main")
-            write("build.sh", 'mkdir dist; cp src/page dist/index.html; echo "${GH_TOKEN:-none}" > dist/token\n')
+            write("build.sh", 'mkdir dist; cp src/page dist/index.html; echo "${GH_TOKEN:-none}" > dist/token; echo "${PREVIEW_PR:-main}" > dist/pr\n')
             base = commit()
             git("checkout", "-qb", "good")
             write("src/page", "pr")
@@ -479,6 +479,7 @@ class PreviewDataOnlyTest(StepTest):
             self.assertEqual(read(os.path.join(site, "index.html")), "main")
             self.assertEqual(read(os.path.join(site, "pull", "1", "index.html")), "pr")
             self.assertEqual(read(os.path.join(site, "pull", "1", "token")), "none")
+            self.assertEqual((read(os.path.join(site, "pr")), read(os.path.join(site, "pull", "1", "pr"))), ("main", "1"))
             self.assertEqual(os.listdir(os.path.join(site, "pull")), ["1"])
             self.assertEqual(read(os.path.join(temp, "live.txt")), f"1 {good[:7]}")
             self.assertEqual(read(os.path.join(temp, "skipped.txt")), f"3 {broken[:7]} run")

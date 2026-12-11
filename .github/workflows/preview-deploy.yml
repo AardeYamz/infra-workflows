@@ -116,6 +116,12 @@ on:
         description: Folder to publish as the default branch (what main-build writes, or a committed folder), relative to the repo root. Empty publishes only the PRs.
         type: string
         default: ''
+      index-pr-path:
+        description: >-
+          Where each PR ends up under `site/`, for the index-path page's links; `{n}` is the PR number. Empty means pr-path.
+          Set it when stage-command moves the previews.
+        type: string
+        default: ''
       main-dest:
         description: Where the default branch is staged under `site/`. Empty is the site root.
         type: string
@@ -370,7 +376,8 @@ jobs:
             --jq '.[] | select(.isCrossRepository | not) | "\(.number) \(.headRefOid)"')
           work="$RUNNER_TEMP/pr-work"
           # A clean copy of the default branch for each build; --no-hardlinks keeps a build from touching this checkout.
-          build() { (cd "$work" && env -u GH_TOKEN BUILD="$BUILD" bash -ec 'eval "$BUILD"'); }
+          # PREVIEW_PR is the PR number being built, empty for the default branch.
+          build() { (cd "$work" && env -u GH_TOKEN PREVIEW_PR="${1:-}" BUILD="$BUILD" bash -ec 'eval "$BUILD"'); }
           fresh() { rm -rf "$work"; git clone -q --no-hardlinks . "$work"; }
           fresh; build
           mkdir -p "site/$MAIN_DEST"; cp -r "$work/$MAIN_OUTPUT/." "site/$MAIN_DEST/"
@@ -391,7 +398,7 @@ jobs:
             done
             dir="site/${PR_PATH//\{n\}/$n}"
             rm -rf -- "$dir"; mkdir -p "$dir"
-            if build && cp -r "$work/$MAIN_OUTPUT/." "$dir/" && test -f "$dir/index.html"; then
+            if build "$n" && cp -r "$work/$MAIN_OUTPUT/." "$dir/" && test -f "$dir/index.html"; then
               echo "$n ${sha:0:7}" >> "$RUNNER_TEMP/live.txt"
             else
               rm -rf -- "$dir"; echo "$n ${sha:0:7} $RUN_URL" >> "$RUNNER_TEMP/skipped.txt"
@@ -406,7 +413,7 @@ jobs:
         uses: $/preview-index
         with:
           path: ${{ inputs.index-path }}
-          pr-path: ${{ inputs.pr-path }}
+          pr-path: ${{ inputs.index-pr-path || inputs.pr-path }}
           title: ${{ inputs.index-title }}
 
       - name: Stage extras
