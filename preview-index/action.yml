@@ -33,7 +33,9 @@ runs:
         dir="site/$INDEX"
         mkdir -p "$dir"
         link="$(realpath -m --relative-to="$dir" "site/$PR_PATH")/"
-        gh pr list --state open --limit 1000 --json number,title,author,headRefName,isDraft,updatedAt,url > "$RUNNER_TEMP/open.json"
+        gh pr list --state open --limit 1000 \
+          --json number,title,author,headRefName,isDraft,updatedAt,url,reviewDecision,reviewRequests,mergeStateStatus \
+          > "$RUNNER_TEMP/open.json"
         jq -Rn --slurpfile open "$RUNNER_TEMP/open.json" --arg link "$link" -f "$SRC/prs.jq" < site/.previews > "$dir/prs.json"
         page=$(< "$SRC/index.html")
         page=${page//'{{THEME}}'/"$theme"}
