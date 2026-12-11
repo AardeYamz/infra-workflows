@@ -513,16 +513,19 @@ class PreviewIndexTest(StepTest):
                         files[name] = f.read()
             return r, files
 
-    def pr(self, number, draft=False):
+    def pr(self, number, draft=False, review=None, requests=0, merge="CLEAN"):
         return {"number": number, "title": f"T{number}", "author": {"login": "me"}, "headRefName": "b", "isDraft": draft,
-                "updatedAt": "2026-01-01T00:00:00Z", "url": "u"}
+                "updatedAt": "2026-01-01T00:00:00Z", "url": "u", "reviewDecision": review,
+                "reviewRequests": [{"login": f"r{i}"} for i in range(requests)], "mergeStateStatus": merge}
 
     def test_lists_only_open_prs_with_a_preview(self):
-        r, files = self.build("a/pulls", "a/pull/{n}", "12 abc1234\n7 deadbee\n", [self.pr(12, True), self.pr(13)])
+        r, files = self.build("a/pulls", "a/pull/{n}", "12 abc1234\n7 deadbee\n",
+                              [self.pr(12, True, review="CHANGES_REQUESTED", requests=2, merge="DIRTY"), self.pr(13)])
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         rows = json.loads(files["prs.json"])
-        self.assertEqual([(x["number"], x["sha"], x["draft"], x["preview"]) for x in rows],
-                         [(12, "abc1234", True, "../pull/12/")])
+        self.assertEqual([(x["number"], x["sha"], x["draft"], x["preview"], x["review"], x["requests"], x["merge"])
+                          for x in rows],
+                         [(12, "abc1234", True, "../pull/12/", "CHANGES_REQUESTED", 2, "DIRTY")])
         self.assertIn("<title>A & B</title>", files["index.html"])
         self.assertIn("/v1/yl-theme.css", files["index.html"])
         self.assertNotIn("{{", files["index.html"])
