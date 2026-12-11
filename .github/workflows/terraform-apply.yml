@@ -1,0 +1,488 @@
+name: Terraform apply
+
+# Gets a linted default-branch commit applied. Only the jobs of `engine` run:
+# OpenTofu plans every time; the rest follows `engine`.
+#   terraform   tags it tf-*, which HCP Terraform plans and holds for a confirmation
+#   tofu-plan   without plan-run-id: plans with OpenTofu and saves the plan, encrypted
+#   tofu-apply  with plan-run-id (dispatched by a person): applies exactly that saved plan (https://github.com/AardeYamz/infra-dns/blob/main/docs/opentofu-setup.md)
+on:
+  workflow_call:
+    inputs:
+      engine:
+        description: Which job runs - terraform (HCP, the primary) or tofu (the fallback), as terraform-engine.yml says.
+        type: string
+        default: terraform
+      paths:
+        description: Space-separated paths that Terraform reads. A change to any of them gets a tag.
+        type: string
+        default: terraform
+      directory:
+        description: Terraform root directory (the one with the cloud block), for the link to the run.
+        type: string
+        default: terraform
+      runs-on:
+        description: Runner label. Empty means the caller's vars.RUNNER, else ubuntu-26.04.
+        type: string
+        default: ''
+      tofu-version:
+        description: OpenTofu version.
+        type: string
+        default: 1.13.11
+      tailscale-client-id:
+        description: Client ID of a Tailscale federated identity trusting GitHub's issuer. The caller job must grant id-token write.
+        type: string
+        default: ''
+      tailscale-audience:
+        description: Audience of that federated identity (api.tailscale.com/<client ID>).
+        type: string
+        default: ''
+      plan-run-id:
+        description: Empty plans and saves the plan. The ID of such a run applies the plan it saved.
+        type: string
+        default: ''
+      plan-workflows:
+        description: Space-separated workflow files whose saved plans may be applied.
+        type: string
+        default: .github/workflows/ci.yml .github/workflows/terraform.yml
+      apply-workflow:
+        description: The caller's workflow that applies, named in the plan's summary.
+        type: string
+        default: terraform.yml
+      broker-url:
+        description: Token broker address. Set, the GitHub provider gets an App token for broker-targets; the caller job must grant id-token write.
+        type: string
+        default: ''
+      broker-targets:
+        description: JSON array of the repos whose Actions variables the root manages.
+        type: string
+        default: ''
+      identity-token-env:
+        description: With tailscale-audience, put GitHub's OIDC token for it in this variable instead of letting the provider ask (a root whose provider reads a named variable, such as TFC_WORKLOAD_IDENTITY_TOKEN).
+        type: string
+        default: ''
+      state-directory:
+        description: Folder on the runner that holds the state (a local backend). Set, the job stops unless it is mounted.
+        type: string
+        default: ''
+    secrets:
+      tf-api-token:
+        description: HCP Terraform token that can read the workspace's runs, to link the run to confirm.
+        required: false
+      state-passphrase:
+        description: State and plan encryption passphrase, 32 characters or more, without quotes, backslashes or dollar signs (openssl rand -base64 32).
+        required: false
+      cloudflare-api-token:
+        description: Becomes var.cloudflare_api_token.
+        required: false
+      github-token:
+        description: The GitHub provider's token (its GITHUB_TOKEN) when the broker is not used or gives none.
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  terraform:
+    # No permissions block: only a caller that grants contents: write can tag, and the fallback's manual apply need not.
+    name: Tag for HCP Terraform
+    if: >-
+      inputs.engine == 'terraform' &&
+      ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == format('refs/heads/{0}', github.event.repository.default_branch))
+    runs-on: ${{ inputs.runs-on || vars.RUNNER || 'ubuntu-26.04' }}
+    timeout-minutes: 5
+    concurrency:
+      group: terraform-release
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0 # earlier tags, to compare with
+
+      - name: Tag the commit if Terraform's inputs changed
+        id: tag
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          BRANCH: ${{ github.event.repository.default_branch }}
+          SHA: ${{ github.sha }}
+          WATCH: ${{ inputs.paths }}
+        run: |
+          head=$(gh api "repos/$GH_REPO/commits/$BRANCH" --jq .sha)
+          if [ "$head" != "$SHA" ]; then
+            echo "::notice::$BRANCH has moved to ${head::7}; its own run releases it."
+            exit 0
+          fi
+          read -ra watch <<< "$WATCH"
+          last=$(git tag -l 'tf-*' --sort=-refname | sed -n 1p)
+          if [ -n "$last" ] && git diff --quiet "$last" "$SHA" -- "${watch[@]}"; then
+            echo "No change in $WATCH since $last: nothing to release." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          tag="tf-$(date -u +%Y%m%d-%H%M%S)"
+          gh api "repos/$GH_REPO/git/refs" -f ref="refs/tags/$tag" -f sha="$SHA" > /dev/null
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "Tagged ${SHA::7} as $tag. Confirm the run in HCP Terraform." | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Link the HCP Terraform run
+        if: steps.tag.outputs.tag
+        shell: bash
+        env:
+          TF_API_TOKEN: ${{ secrets.tf-api-token }}
+          TF_DIR: ${{ inputs.directory }}
+          SHA: ${{ github.sha }}
+        run: |
+          # The organization and workspace name in the root's cloud block.
+          read -r org ws < <(cat "$TF_DIR"/*.tf | awk -F'"' '
+            /^[[:space:]]*cloud[[:space:]]*[{]/ { c = 1 }
+            c && !o && /^[[:space:]]*organization[[:space:]]*=/ { o = $2 }
+            c && /workspaces[[:space:]]*[{]/ { w = 1 }
+            w && !n && /(^|[{[:space:]])name[[:space:]]*=/ { n = $2 }
+            END { print o, n }') || true
+          if ! [[ "$org" =~ ^[A-Za-z0-9_-]+$ && "$ws" =~ ^[A-Za-z0-9_-]+$ ]]; then
+            echo "::warning::No cloud block with an organization and a workspace name in $TF_DIR, so no link."
+            exit 0
+          fi
+          runs="https://app.terraform.io/app/$org/workspaces/$ws/runs"
+
+          # The token goes to curl through a file descriptor, never on its command line.
+          api() {
+            curl -fsS --max-time 15 -K <(printf 'header = "Authorization: Bearer %s"\n' "$TF_API_TOKEN") \
+              "https://app.terraform.io/api/v2/$1"
+          }
+          run=
+          if [ -n "$TF_API_TOKEN" ]; then
+            if id=$(api "organizations/$org/workspaces/$ws" | jq -er .data.id); then
+              # HCP Terraform creates the run a few seconds after the tag arrives.
+              for _ in {1..24}; do
+                run=$(api "workspaces/$id/runs?page%5Bsize%5D=20&include=configuration_version.ingress_attributes" |
+                  jq -r --arg sha "$SHA" '
+                    (.included // []) as $inc
+                    | [$inc[] | select(.type == "ingress-attributes" and .attributes["commit-sha"] == $sha) | .id] as $commits
+                    | [$inc[] | select(.type == "configuration-versions")
+                        | select(.relationships["ingress-attributes"].data.id as $i | any($commits[]; . == $i)) | .id] as $versions
+                    | [.data[] | select(.attributes["plan-only"] != true)
+                        | select(.relationships["configuration-version"].data.id as $v | any($versions[]; . == $v)) | .id]
+                    | first // empty') || break
+                if [ -n "$run" ] || [ "$SECONDS" -ge 120 ]; then break; fi
+                sleep 5
+              done
+            fi
+          fi
+
+          if [[ "$run" =~ ^run-[A-Za-z0-9]+$ ]]; then
+            url="$runs/$run"
+            text="Review and confirm run $run"
+          else
+            url=$runs
+            text="Open the $ws runs"
+            if [ -n "$TF_API_TOKEN" ]; then
+              echo "::warning::Could not find this commit's run, so the link goes to the run list."
+            fi
+          fi
+          echo "::notice title=HCP Terraform::$text: $url"
+          printf '\n**[%s](%s)**\n' "$text" "$url" >> "$GITHUB_STEP_SUMMARY"
+
+  tofu-plan:
+    name: OpenTofu plan
+    if: (inputs.plan-run-id == '' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == format('refs/heads/{0}', github.event.repository.default_branch))
+    runs-on: ${{ inputs.runs-on || vars.RUNNER || 'ubuntu-26.04' }}
+    permissions:
+      contents: read
+      id-token: write
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+        working-directory: ${{ inputs.directory }}
+    env:
+      TF_IN_AUTOMATION: 'true'
+      TF_ENCRYPTION: |
+        key_provider "pbkdf2" "main" {
+          passphrase = "${{ secrets.state-passphrase }}"
+        }
+        method "aes_gcm" "main" {
+          keys = key_provider.pbkdf2.main
+        }
+        state {
+          method   = method.aes_gcm.main
+          enforced = true
+        }
+        plan {
+          method   = method.aes_gcm.main
+          enforced = true
+        }
+        remote_state_data_sources {
+          default {
+            method = method.aes_gcm.main
+          }
+        }
+      TF_VAR_cloudflare_api_token: ${{ secrets.cloudflare-api-token }}
+      TAILSCALE_OAUTH_CLIENT_ID: ${{ inputs.tailscale-client-id }}
+      TAILSCALE_AUDIENCE: ${{ inputs.identity-token-env == '' && inputs.tailscale-audience || '' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: opentofu/setup-opentofu@a1320f892987e89d278cc92dc5adc984fb93aca4 # v2.0.2
+        with:
+          tofu_version: ${{ inputs.tofu-version }}
+          tofu_wrapper: false
+
+      - name: Get a token for the repo variables
+        if: inputs.broker-url != ''
+        id: broker
+        uses: $/broker-token
+        with:
+          url: ${{ inputs.broker-url }}
+          grant: access-aud-read
+          targets: ${{ inputs.broker-targets }}
+          fallback-token: ${{ secrets.github-token || github.token }}
+
+      # GITHUB_TOKEN cannot read other repos' variables: the provider would take them for deleted and plan to create them.
+      - name: Stop without a token for the repo variables
+        if: inputs.broker-url != '' && steps.broker.outputs.source != 'broker'
+        working-directory: .
+        env:
+          HAS_PAT: ${{ secrets.github-token != '' }}
+        run: |
+          [ "$HAS_PAT" = true ] || { echo "::error::The broker gave no token and there is no github-token secret."; exit 1; }
+
+      - name: Stop without the state folder
+        if: inputs.state-directory != ''
+        working-directory: .
+        env:
+          STATE_DIR: ${{ inputs.state-directory }}
+        run: |
+          mountpoint -q "$STATE_DIR" || { echo "::error::$STATE_DIR is not mounted on this runner."; exit 1; }
+
+      - uses: $/tofu-fallback
+        with:
+          directory: ${{ inputs.directory }}
+          state-directory: ${{ inputs.state-directory || '/state' }}
+
+      - name: Get the identity token the provider reads
+        if: inputs.identity-token-env != '' && inputs.tailscale-audience != ''
+        working-directory: .
+        env:
+          NAME: ${{ inputs.identity-token-env }}
+          AUDIENCE: ${{ inputs.tailscale-audience }}
+        run: |
+          [[ "$NAME" =~ ^[A-Z_]+$ ]] || { echo "::error::identity-token-env must be a variable name."; exit 1; }
+          token=$(curl -fsS --max-time 20 -K <(printf 'header = "Authorization: Bearer %s"\n' "$ACTIONS_ID_TOKEN_REQUEST_TOKEN") \
+            "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=$AUDIENCE" | jq -er .value)
+          echo "::add-mask::$token"
+          echo "$NAME=$token" >> "$GITHUB_ENV"
+
+      - name: Init
+        run: tofu init -input=false -no-color
+
+      # -detailed-exitcode: 0 no changes, 1 error, 2 changes pending.
+      - name: Plan
+        id: plan
+        env:
+          APPLY_WORKFLOW: ${{ inputs.apply-workflow }}
+          ENGINE: ${{ inputs.engine }}
+          GITHUB_TOKEN: ${{ steps.broker.outputs.token || secrets.github-token }}
+        run: |
+          set +e
+          tofu plan -input=false -no-color -detailed-exitcode -out="$RUNNER_TEMP/tfplan" 2>&1 \
+            | sed -E 's/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/<redacted>/g' > "$RUNNER_TEMP/plan.txt"
+          status=${PIPESTATUS[0]}
+          cat "$RUNNER_TEMP/plan.txt"
+          [ "$status" = 0 ] || [ "$status" = 2 ] || exit 1
+          echo "status=$status" >> "$GITHUB_OUTPUT"
+          {
+            if [ "$ENGINE" != tofu ]; then
+              echo "Standby plan: HCP Terraform applies. OpenTofu plans too, to show the fallback works."
+            elif [ "$status" = 2 ]; then
+              echo "**To apply this plan**, read it below, then run \`$APPLY_WORKFLOW\` with plan-run-id \`$GITHUB_RUN_ID\`."
+            else
+              echo "No changes: nothing to apply."
+            fi
+            echo
+            echo '````'
+            tail -c 60000 "$RUNNER_TEMP/plan.txt"
+            echo
+            echo '````'
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$status" = 2 ] && [ "$ENGINE" = tofu ]; then
+            echo "::notice title=OpenTofu::Changes pending: run $APPLY_WORKFLOW with plan-run-id $GITHUB_RUN_ID"
+          fi
+
+      # Beside the state when there is one: artifacts share a storage quota that, once full, would stop a fallback apply.
+      - name: Keep the plan beside the state
+        if: steps.plan.outputs.status == '2' && inputs.engine == 'tofu' && inputs.state-directory != ''
+        working-directory: .
+        env:
+          STATE_DIR: ${{ inputs.state-directory }}
+        run: |
+          mkdir -p "$STATE_DIR/plans"
+          find "$STATE_DIR/plans" -type f -name "${GITHUB_REPOSITORY#*/}-*.tfplan" -mtime +5 -delete
+          cp "$RUNNER_TEMP/tfplan" "$STATE_DIR/plans/${GITHUB_REPOSITORY#*/}-$GITHUB_RUN_ID.tfplan"
+
+      - name: Save the plan
+        if: steps.plan.outputs.status == '2' && inputs.engine == 'tofu' && inputs.state-directory == ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tfplan
+          path: ${{ runner.temp }}/tfplan
+          retention-days: 5
+          overwrite: true
+
+  tofu-apply:
+    name: OpenTofu apply
+    if: inputs.engine == 'tofu' && (inputs.plan-run-id != '' && github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch))
+    runs-on: ${{ inputs.runs-on || vars.RUNNER || 'ubuntu-26.04' }}
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+    timeout-minutes: 20
+    concurrency:
+      group: tofu-state-${{ inputs.directory }}
+      cancel-in-progress: false
+    defaults:
+      run:
+        shell: bash
+        working-directory: ${{ inputs.directory }}
+    env:
+      TF_IN_AUTOMATION: 'true'
+      TF_ENCRYPTION: |
+        key_provider "pbkdf2" "main" {
+          passphrase = "${{ secrets.state-passphrase }}"
+        }
+        method "aes_gcm" "main" {
+          keys = key_provider.pbkdf2.main
+        }
+        state {
+          method   = method.aes_gcm.main
+          enforced = true
+        }
+        plan {
+          method   = method.aes_gcm.main
+          enforced = true
+        }
+        remote_state_data_sources {
+          default {
+            method = method.aes_gcm.main
+          }
+        }
+      TF_VAR_cloudflare_api_token: ${{ secrets.cloudflare-api-token }}
+      TAILSCALE_OAUTH_CLIENT_ID: ${{ inputs.tailscale-client-id }}
+      TAILSCALE_AUDIENCE: ${{ inputs.identity-token-env == '' && inputs.tailscale-audience || '' }}
+    steps:
+      - name: Check the plan's run
+        working-directory: .
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          BRANCH: ${{ github.event.repository.default_branch }}
+          RUN_ID: ${{ inputs.plan-run-id }}
+          ALLOWED: ${{ inputs.plan-workflows }}
+          SHA: ${{ github.sha }}
+        run: |
+          refuse() { echo "::error::$1"; exit 1; }
+          [[ "$RUN_ID" =~ ^[0-9]+$ ]] || refuse "plan-run-id must be a run ID."
+          run=$(gh api "repos/$GH_REPO/actions/runs/$RUN_ID" \
+            --jq '[.path, .head_branch, .head_sha, .event, .conclusion, .head_repository.full_name] | @tsv')
+          IFS=$'\t' read -r path branch sha event conclusion repo <<< "$run"
+          [[ " $ALLOWED " == *" ${path%@*} "* ]] || refuse "Run $RUN_ID is of $path, which does not save plans."
+          [ "$repo" = "$GH_REPO" ] && [ "$branch" = "$BRANCH" ] || refuse "Run $RUN_ID is not of $BRANCH."
+          [ "$event" = push ] || [ "$event" = workflow_dispatch ] || refuse "Run $RUN_ID was started by $event."
+          [ "$conclusion" = success ] || refuse "Run $RUN_ID did not succeed ($conclusion)."
+          head=$(gh api "repos/$GH_REPO/commits/$BRANCH" --jq .sha)
+          [ "$sha" = "$head" ] && [ "$SHA" = "$head" ] || refuse "$BRANCH has moved since that plan; make a new one."
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: opentofu/setup-opentofu@a1320f892987e89d278cc92dc5adc984fb93aca4 # v2.0.2
+        with:
+          tofu_version: ${{ inputs.tofu-version }}
+          tofu_wrapper: false
+
+      - name: Get a token for the repo variables
+        if: inputs.broker-url != ''
+        id: broker
+        uses: $/broker-token
+        with:
+          url: ${{ inputs.broker-url }}
+          grant: access-aud
+          targets: ${{ inputs.broker-targets }}
+          fallback-token: ${{ secrets.github-token || github.token }}
+
+      # GITHUB_TOKEN cannot read other repos' variables: the provider would take them for deleted and plan to create them.
+      - name: Stop without a token for the repo variables
+        if: inputs.broker-url != '' && steps.broker.outputs.source != 'broker'
+        working-directory: .
+        env:
+          HAS_PAT: ${{ secrets.github-token != '' }}
+        run: |
+          [ "$HAS_PAT" = true ] || { echo "::error::The broker gave no token and there is no github-token secret."; exit 1; }
+
+      - name: Stop without the state folder
+        if: inputs.state-directory != ''
+        working-directory: .
+        env:
+          STATE_DIR: ${{ inputs.state-directory }}
+        run: |
+          mountpoint -q "$STATE_DIR" || { echo "::error::$STATE_DIR is not mounted on this runner."; exit 1; }
+
+      - uses: $/tofu-fallback
+        with:
+          directory: ${{ inputs.directory }}
+          state-directory: ${{ inputs.state-directory || '/state' }}
+
+      - name: Get the identity token the provider reads
+        if: inputs.identity-token-env != '' && inputs.tailscale-audience != ''
+        working-directory: .
+        env:
+          NAME: ${{ inputs.identity-token-env }}
+          AUDIENCE: ${{ inputs.tailscale-audience }}
+        run: |
+          [[ "$NAME" =~ ^[A-Z_]+$ ]] || { echo "::error::identity-token-env must be a variable name."; exit 1; }
+          token=$(curl -fsS --max-time 20 -K <(printf 'header = "Authorization: Bearer %s"\n' "$ACTIONS_ID_TOKEN_REQUEST_TOKEN") \
+            "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=$AUDIENCE" | jq -er .value)
+          echo "::add-mask::$token"
+          echo "$NAME=$token" >> "$GITHUB_ENV"
+
+      - name: Init
+        run: tofu init -input=false -no-color
+
+      - name: Take the reviewed plan from beside the state
+        if: inputs.state-directory != ''
+        working-directory: .
+        env:
+          STATE_DIR: ${{ inputs.state-directory }}
+          RUN_ID: ${{ inputs.plan-run-id }}
+        run: |
+          cp "$STATE_DIR/plans/${GITHUB_REPOSITORY#*/}-$RUN_ID.tfplan" "$RUNNER_TEMP/tfplan" ||
+            { echo "::error::Run $RUN_ID saved no plan here (it had no changes, or the plan is over 5 days old)."; exit 1; }
+
+      - name: Download the reviewed plan
+        if: inputs.state-directory == ''
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: tfplan
+          path: ${{ runner.temp }}
+          run-id: ${{ inputs.plan-run-id }}
+          github-token: ${{ github.token }}
+
+      # From here HCP's state is behind this one: the engine stays on OpenTofu until terraform-failback.yml removes the mark.
+      - name: Mark the state as ahead of HCP
+        if: inputs.state-directory != ''
+        working-directory: .
+        env:
+          STATE_DIR: ${{ inputs.state-directory }}
+        run: date -u > "$STATE_DIR/${GITHUB_REPOSITORY#*/}.fallback"
+
+      - name: Apply
+        env:
+          GITHUB_TOKEN: ${{ steps.broker.outputs.token || secrets.github-token }}
+        run: |
+          tofu apply -input=false -no-color "$RUNNER_TEMP/tfplan" 2>&1 \
+            | sed -E 's/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/<redacted>/g'

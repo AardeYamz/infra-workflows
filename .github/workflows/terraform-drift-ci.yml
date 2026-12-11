@@ -1,0 +1,94 @@
+name: Terraform daily
+
+# The daily Terraform checks for a root run by HCP Terraform with the OpenTofu fallback (https://github.com/AardeYamz/infra-dns/blob/main/docs/opentofu-setup.md): the drift check from
+# whichever engine is up and, while HCP is, the copy of its state for the fallback. The caller owns the schedule.
+# Caller:
+#   jobs:
+#     terraform:
+#       permissions:
+#         contents: read
+#         issues: write   # the drift issue
+#         id-token: write # the broker or Tailscale, in the fallback
+#       uses: AardeYamz/infra-workflows/.github/workflows/terraform-drift-ci.yml@<sha> # <tag>
+#       secrets:
+#         tf-api-token: ${{ secrets.TF_API_TOKEN }}
+#         state-passphrase: ${{ secrets.STATE_PASSPHRASE }}
+on:
+  workflow_call:
+    inputs:
+      directory:
+        description: Root directory (the one with the cloud block).
+        type: string
+        default: terraform
+      state-directory:
+        description: Folder on the runner that holds the fallback state.
+        type: string
+        default: /state
+      check:
+        description: false only copies HCP's state (the caller's hourly schedule).
+        type: boolean
+        default: true
+      broker-targets:
+        description: JSON array of the repos whose Actions variables the root manages. Set, the fallback's GitHub provider gets an App token from vars.BROKER_URL.
+        type: string
+        default: ''
+    secrets:
+      tf-api-token:
+        description: HCP Terraform token for the workspace.
+        required: false
+      state-passphrase:
+        description: The fallback state's encryption passphrase.
+        required: false
+      cloudflare-plan-api-token:
+        description: The same, read only, for PR plans and drift checks.
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  engine:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/terraform-engine.yml
+    with:
+      directory: ${{ inputs.directory }}
+      state-directory: ${{ inputs.state-directory }}
+      force: ${{ vars.TF_ENGINE }}
+    secrets:
+      tf-api-token: ${{ secrets.tf-api-token }}
+
+  mirror:
+    needs: engine
+    if: needs.engine.outputs.engine == 'terraform'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/terraform-mirror.yml
+    with:
+      directory: ${{ inputs.directory }}
+      state-directory: ${{ inputs.state-directory }}
+    secrets:
+      tf-api-token: ${{ secrets.tf-api-token }}
+      state-passphrase: ${{ secrets.state-passphrase }}
+
+  drift:
+    needs: [engine, mirror]
+    if: ${{ inputs.check && !cancelled() && needs.engine.result == 'success' }}
+    permissions:
+      contents: read
+      issues: write
+      id-token: write
+    uses: ./.github/workflows/terraform-drift.yml
+    with:
+      engine: ${{ needs.engine.outputs.engine }}
+      directory: ${{ inputs.directory }}
+      state-directory: ${{ inputs.state-directory }}
+      broker-url: ${{ inputs.broker-targets != '' && vars.BROKER_URL || '' }}
+      broker-targets: ${{ inputs.broker-targets }}
+      tailscale-client-id: ${{ vars.TAILSCALE_CLIENT_ID }}
+      tailscale-audience: ${{ vars.TAILSCALE_AUDIENCE }}
+      identity-token-env: TFC_WORKLOAD_IDENTITY_TOKEN
+    secrets:
+      tf-api-token: ${{ secrets.tf-api-token }}
+      state-passphrase: ${{ secrets.state-passphrase }}
+      cloudflare-api-token: ${{ secrets.cloudflare-plan-api-token }}

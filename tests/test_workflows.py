@@ -49,7 +49,7 @@ def step(workflow, name):
     """The text of one named step."""
     with open(os.path.join(WORKFLOWS, workflow), encoding="utf-8") as f:
         text = f.read()
-    found = re.findall(rf"^      - name: {re.escape(name)}\n(.*?)(?=^      - |\Z)", text, re.M | re.S)
+    found = re.findall(rf"^      - name: {re.escape(name)}\n(.*?)(?=^      - |^  \S|\Z)", text, re.M | re.S)
     assert len(found) == 1, f"{workflow}: expected one step named {name!r}, found {len(found)}"
     return found[0]
 
@@ -334,7 +334,7 @@ class DispatchAfterMergeTest(StepTest):
 
 
 class TerraformRunLinkTest(StepTest):
-    workflow = "terraform-release.yml"
+    workflow = "terraform-apply.yml"
     runs = "https://app.terraform.io/app/my-org/workspaces/my-ws/runs"
     main_tf = """terraform {
   cloud {
