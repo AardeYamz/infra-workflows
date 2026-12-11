@@ -1,0 +1,12 @@
+{
+  "name": "d2-render",
+  "private": true,
+  "type": "module",
+  "description": "Renders every tracked *.d2 file in a repository to a sibling *.svg using D2.js (the official WASM build of d2).",
+  "scripts": {
+    "render": "node render.mjs"
+  },
+  "dependencies": {
+    "@terrastruct/d2": "^0.1.33"
+  }
+}
