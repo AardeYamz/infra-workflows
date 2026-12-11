@@ -49,17 +49,19 @@ addEventListener('DOMContentLoaded', async () => {
     domLayout: 'normal',
     defaultColDef: { sortable: true, filter: true, resizable: true },
     suppressDragLeaveHidesColumns: true,
+    // Short columns fit their content (header included); title and branch share the rest.
+    onFirstDataRendered: e => e.api.autoSizeColumns(['number', 'author', 'state', 'sha', 'updated']),
     overlayNoRowsTemplate: 'No open pull requests.',
     initialState: { sort: { sortModel: [{ colId: 'number', sort: 'desc' }] } },
     columnDefs: [
-      { field: 'number', headerName: '#', width: 90, filter: 'agNumberColumnFilter', cellRenderer: p => link(p.data.preview, `#${p.value}`) },
+      { field: 'number', headerName: '#', minWidth: 70, filter: 'agNumberColumnFilter', cellRenderer: p => link(p.data.preview, `#${p.value}`) },
       { field: 'title', flex: 3, minWidth: 200, cellRenderer: p => link(p.data.url, p.value) },
-      { field: 'author', flex: 1, minWidth: 100 },
+      { field: 'author', minWidth: 90 },
       { field: 'branch', flex: 2, minWidth: 160 },
-      { colId: 'state', headerName: 'State', width: 190, valueGetter: p => stateOf(p.data).label,
+      { colId: 'state', headerName: 'State', minWidth: 90, valueGetter: p => stateOf(p.data).label,
         filterValueGetter: p => stateOf(p.data).label, cellRenderer: p => badge(p.data) },
-      { field: 'sha', headerName: 'Commit', width: 110, cellStyle: { fontFamily: 'var(--yl-mono, monospace)' } },
-      { field: 'updated', headerName: 'Updated', flex: 1, minWidth: 185, filter: 'agDateColumnFilter', valueFormatter: p => new Date(p.value).toLocaleString() },
+      { field: 'sha', headerName: 'Commit', minWidth: 90, cellStyle: { fontFamily: 'var(--yl-mono, monospace)' } },
+      { field: 'updated', headerName: 'Updated', minWidth: 150, filter: 'agDateColumnFilter', valueFormatter: p => new Date(p.value).toLocaleString() },
     ],
   });
 });
