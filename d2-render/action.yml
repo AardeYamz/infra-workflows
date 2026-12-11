@@ -1,0 +1,29 @@
+name: Render D2 diagrams to SVG
+description: Renders every tracked *.d2 file in the caller's repository to a sibling *.svg, using D2.js (the official WASM build of d2, so no binary is needed). Run actions/checkout first. Layout and padding come from each diagram's own `vars` block; set the LAYOUT and PAD environment variables to override all of them.
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@94fb2d33db0851274348611375b81e80c1471d0a # v7.1.0
+      with:
+        node-version: lts/*
+
+    - name: Install the renderer
+      shell: bash
+      # --ignore-scripts: a compromised dependency must not run its install scripts in every caller's CI.
+      run: npm ci --ignore-scripts --no-audit --no-fund --prefix "$GITHUB_ACTION_PATH"
+
+    - name: Render
+      shell: bash
+      run: node "$GITHUB_ACTION_PATH/render.mjs"
+      env:
+        LAYOUT: ${{ inputs.layout }}
+        PAD: ${{ inputs.pad }}
+inputs:
+  layout:
+    description: 'Layout engine applied to every diagram (dagre, elk or tala). Leave empty to use each diagram''s own vars.'
+    required: false
+    default: ''
+  pad:
+    description: 'Pixels of padding around every diagram. Leave empty to use each diagram''s own vars (default 100).'
+    required: false
+    default: ''
