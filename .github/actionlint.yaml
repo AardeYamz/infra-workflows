@@ -11,7 +11,7 @@ paths:
       - 'SC[0-9]+:info:'
       # actionlint 1.7.12 does not know `$/` (this repo at the running commit), which preview-deploy.yml needs: `./` would
       # mean the caller's checkout.
-      - 'specifying action "\$/(deploy-cloudflare|deploy-vercel|broker-token|pr-sync|branch-limit|retry-check|tofu-fallback|version-bump-(cargo|npm|python))" in invalid format'
+      - 'specifying action "\$/(deploy-cloudflare|deploy-vercel|broker-token|pr-sync|branch-limit|retry-check|preview-index|tofu-fallback|version-bump-(cargo|npm|python))" in invalid format'
       # actionlint 1.7.12 also predates `concurrency.queue` (GitHub, May 2026), which release.yml needs so that a third
       # quick merge cannot cancel the pending release run. Drop this when actionlint learns the key.
       - 'unexpected key "queue" for "concurrency" section'

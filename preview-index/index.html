@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>{{TITLE}}</title>
+<!-- The PR list page of preview-deploy.yml (action.yml beside this fills {{THEME}} and {{TITLE}} and writes prs.json). -->
+<link rel="stylesheet" href="https://theme.yannislam.org/{{THEME}}/yl-theme.css">
+<script src="https://theme.yannislam.org/{{THEME}}/yl-theme.js" defer></script>
+<script src="https://cdn.jsdelivr.net/npm/ag-grid-community@37.0.0/dist/ag-grid-community.min.js" integrity="sha384-TjFdlgSLlNVisE8KLNnNeIkU4s6NcX9nGanDc9DiK6RiB7nnbl539ueTtVDtr8QZ" crossorigin="anonymous" defer></script>
+<script src="grid.js" defer></script>
+<style>
+  body { margin: 0; padding-inline: var(--yl-gutter, 1.25rem); line-height: 1.5; }
+  main { max-width: 72rem; padding-block: 1rem 4rem; }
+  #grid { height: 28rem; }
+  a { color: var(--md-sys-color-primary, inherit); }
+</style>
+<header class="yl-head sticky">
+  <a class="yl-brand" href="https://yannislam.org" aria-label="Yannis Lam, home" data-yl-logo></a>
+  <h1 class="yl-title">{{TITLE}}</h1>
+  <button type="button" class="yl-theme-toggle" data-yl-theme-toggle></button>
+</header>
+<main>
+  <h2 class="yl-section-title">Open pull requests</h2>
+  <div id="grid"></div>
+  <noscript><p>Open <a href="prs.json">prs.json</a> for the list.</p></noscript>
+</main>

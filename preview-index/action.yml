@@ -1,0 +1,41 @@
+name: Preview list page
+description: >-
+  Writes a page listing the open PRs' previews (a sortable, filterable AG Grid) into `site/`, in the shared yl-theme at the
+  version the caller's theme.json pins. Called by preview-deploy.yml (index-path), after the previews are staged. Needs
+  `site/.previews`, and GH_TOKEN and GH_REPO in the job's environment.
+
+inputs:
+  path:
+    description: Folder of the page under `site/`; `.` is the site root.
+    required: true
+  pr-path:
+    description: Where each PR is staged under `site/`; `{n}` is the PR number.
+    required: true
+  title:
+    description: Page title and heading.
+    default: PR previews
+
+runs:
+  using: composite
+  steps:
+    - name: Write the preview list page
+      shell: bash
+      env:
+        SRC: ${{ github.action_path }}
+        INDEX: ${{ inputs.path }}
+        PR_PATH: ${{ inputs.pr-path }}
+        TITLE: ${{ inputs.title }}
+      run: |
+        set -euo pipefail
+        case "/$INDEX/" in //*|*/../*) echo "::error::index-path must be a folder inside site/"; exit 1 ;; esac
+        theme=$(jq -r '.version // empty' theme.json)
+        [[ "$theme" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || { echo "::error::theme.json pins no yl-theme version"; exit 1; }
+        dir="site/$INDEX"
+        mkdir -p "$dir"
+        link="$(realpath -m --relative-to="$dir" "site/$PR_PATH")/"
+        gh pr list --state open --limit 1000 --json number,title,author,headRefName,isDraft,updatedAt,url > "$RUNNER_TEMP/open.json"
+        jq -Rn --slurpfile open "$RUNNER_TEMP/open.json" --arg link "$link" -f "$SRC/prs.jq" < site/.previews > "$dir/prs.json"
+        page=$(< "$SRC/index.html")
+        page=${page//'{{THEME}}'/"$theme"}
+        printf '%s\n' "${page//'{{TITLE}}'/"$TITLE"}" > "$dir/index.html"
+        cp "$SRC/grid.js" "$dir/grid.js"
