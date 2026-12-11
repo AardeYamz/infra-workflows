@@ -10,10 +10,21 @@
 <script src="https://cdn.jsdelivr.net/npm/ag-grid-community@37.0.0/dist/ag-grid-community.min.js" integrity="sha384-TjFdlgSLlNVisE8KLNnNeIkU4s6NcX9nGanDc9DiK6RiB7nnbl539ueTtVDtr8QZ" crossorigin="anonymous" defer></script>
 <script src="grid.js" defer></script>
 <style>
-  body { margin: 0; padding-inline: var(--yl-gutter, 1.25rem); line-height: 1.5; }
-  main { max-width: 72rem; padding-block: 1rem 4rem; }
-  #grid { height: 28rem; }
+  :root { --pr-state-blocked: color-mix(in srgb, #ff5252 75%, var(--md-sys-color-on-surface, #fff)); }
+  :root[data-theme="light"] { --pr-state-blocked: #b3261e; }
+
+  body { min-height: 100vh; min-height: 100dvh; margin: 0; padding-inline: var(--yl-gutter, 1.25rem); line-height: 1.5; }
+  main { padding-block: 1rem 1.5rem; }
+  /* the grid takes the rest of the window (header, heading and paddings off) and scrolls its own rows; on a short
+     window the page scrolls instead of squeezing it below 18rem */
+  #grid { height: calc(100vh - var(--yl-head-h, 5rem) - 6.25rem); height: calc(100dvh - var(--yl-head-h, 5rem) - 6.25rem); min-height: 18rem; }
   a { color: var(--md-sys-color-primary, inherit); }
+
+  .pr-state { display: inline-flex; align-items: center; padding: 0.0625rem 0.5rem; border: 1px solid currentColor; border-radius: var(--md-sys-shape-corner-full, 999px); font-size: 0.75rem; font-weight: 600; line-height: 1.5; white-space: nowrap; }
+  .pr-state--draft { color: var(--md-sys-color-on-surface-variant, inherit); border-style: dashed; }
+  .pr-state--open { color: var(--md-sys-color-primary, inherit); }
+  .pr-state--requested { color: var(--md-sys-color-secondary, inherit); }
+  .pr-state--blocked { color: var(--pr-state-blocked); }
 </style>
 <header class="yl-head sticky">
   <a class="yl-brand" href="https://yannislam.org" aria-label="Yannis Lam, home" data-yl-logo></a>

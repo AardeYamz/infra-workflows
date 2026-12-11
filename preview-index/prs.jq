@@ -4,4 +4,5 @@
 [inputs | split(" ") | {n: .[0], sha: .[1]}] as $live
 | [$live[] | . as $l | $open[0][] | select(.number == ($l.n | tonumber))
    | {number, title, author: .author.login, branch: .headRefName, draft: .isDraft, sha: $l.sha, updated: .updatedAt, url,
+      review: .reviewDecision, merge: .mergeStateStatus, requests: ((.reviewRequests // []) | length),
       preview: ($link | gsub("\\{n\\}"; $l.n))}]
