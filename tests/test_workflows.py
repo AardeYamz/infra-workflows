@@ -337,7 +337,7 @@ class DispatchAfterMergeTest(StepTest):
 
 
 class TerraformRunLinkTest(StepTest):
-    workflow = "terraform-apply.yml"
+    workflow = "terraform-tag.yml"
     runs = "https://app.terraform.io/app/my-org/workspaces/my-ws/runs"
     main_tf = """terraform {
   cloud {
