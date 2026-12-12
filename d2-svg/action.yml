@@ -3,7 +3,7 @@ description: Renders every tracked *.d2 file in the caller's repository to a sib
 runs:
   using: composite
   steps:
-    - uses: actions/setup-node@94fb2d33db0851274348611375b81e80c1471d0a # v7.1.0
+    - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
       with:
         node-version: lts/*
 
