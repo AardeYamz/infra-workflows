@@ -337,7 +337,7 @@ class DispatchAfterMergeTest(StepTest):
 
 
 class TerraformRunLinkTest(StepTest):
-    workflow = "terraform-apply.yml"
+    workflow = "terraform-tag.yml"
     runs = "https://app.terraform.io/app/my-org/workspaces/my-ws/runs"
     main_tf = """terraform {
   cloud {
@@ -416,7 +416,7 @@ class PreviewDataOnlyTest(StepTest):
     workflow = "preview-deploy.yml"
 
     def check(self, **env):
-        base = {"DATA": "", "BUILD": "", "OUTPUT": "", "PACKAGES": "", "BUILD_WORKFLOW": ""}
+        base = {"DATA": "", "BUILD": "", "OUTPUT": "", "BUILD_WORKFLOW": ""}
         return self.run_step("Check where the PR builds come from", **{**base, **env}).returncode
 
     def test_needs_builds_or_data(self):
@@ -424,7 +424,6 @@ class PreviewDataOnlyTest(StepTest):
         self.assertEqual(self.check(BUILD_WORKFLOW="pr.yml"), 0)
         self.assertEqual(self.check(**data), 0)
         self.assertEqual(self.check(), 1)
-        self.assertEqual(self.check(**{**data, "PACKAGES": "npm ci"}), 1)
         self.assertEqual(self.check(**{**data, "OUTPUT": ""}), 1)
 
     def test_builds_each_pr_from_its_data_with_the_default_branchs_code(self):
@@ -452,7 +451,10 @@ class PreviewDataOnlyTest(StepTest):
 
             git("init", "-qb", "main")
             write("src/page", "main")
-            write("build.sh", 'mkdir dist; cp src/page dist/index.html; echo "${GH_TOKEN:-none}" > dist/token; echo "${PREVIEW_PR:-main}" > dist/pr\n')
+            write("build.sh", 'mkdir dist; cp src/page dist/index.html; echo "${GH_TOKEN:-none}" > dist/token; echo "${PREVIEW_PR:-main}" > dist/pr; cat node_modules/pkg/v > dist/pkg\n')
+            write("node_modules/pkg/v", "shared")  # not committed: the default branch's installed packages
+            with open(os.path.join(repo, ".git", "info", "exclude"), "a", encoding="utf-8") as f:
+                f.write("node_modules\n")
             base = commit()
             git("checkout", "-qb", "good")
             write("src/page", "pr")
@@ -482,6 +484,7 @@ class PreviewDataOnlyTest(StepTest):
             self.assertEqual(read(os.path.join(site, "index.html")), "main")
             self.assertEqual(read(os.path.join(site, "pull", "1", "index.html")), "pr")
             self.assertEqual(read(os.path.join(site, "pull", "1", "token")), "none")
+            self.assertEqual(read(os.path.join(site, "pull", "1", "pkg")), "shared")
             self.assertEqual((read(os.path.join(site, "pr")), read(os.path.join(site, "pull", "1", "pr"))), ("main", "1"))
             self.assertEqual(os.listdir(os.path.join(site, "pull")), ["1"])
             self.assertEqual(read(os.path.join(temp, "live.txt")), f"1 {good[:7]}")

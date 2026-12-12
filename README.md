@@ -78,7 +78,8 @@ Every one also takes `runs-on` (default: the caller's `vars.RUNNER`, else `ubunt
 | [`actionlint.yml`](.github/workflows/actionlint.yml) | none | Lints the caller's workflow files with [actionlint](https://github.com/rhysd/actionlint) (syntax, expressions, action inputs, shellcheck on `run:` scripts) |
 | [`terraform-lint.yml`](.github/workflows/terraform-lint.yml) | `directory`, versions | `contents: read` | fmt and validate under Terraform and, with the fallback's changes, OpenTofu |
 | [`terraform-plan.yml`](.github/workflows/terraform-plan.yml) | `engine`, `directory` | `contents: read`, `pull-requests: write`, `id-token: write` | A PR's plan as comments: OpenTofu's every time, and HCP's while it is up |
-| [`terraform-apply.yml`](.github/workflows/terraform-apply.yml) | `engine`, `directory`, `paths`, `plan-run-id` | `contents: write` (HCP tag only), `actions: read`, `id-token: write` | Tags the commit for HCP, or saves and later applies an OpenTofu plan |
+| [`terraform-apply.yml`](.github/workflows/terraform-apply.yml) | `engine`, `directory`, `plan-run-id` | `contents: read`, `actions: read`, `id-token: write` | Saves and later applies an OpenTofu plan |
+| [`terraform-tag.yml`](.github/workflows/terraform-tag.yml) | `paths`, `directory` | `contents: write` | Tags the commit tf-* for HCP Terraform |
 | [`terraform-drift.yml`](.github/workflows/terraform-drift.yml) | `engine`, `directory` | `contents: read`, `issues: write`, `id-token: write` | Drift issues: OpenTofu every time, and HCP while it is up |
 | [`terraform-mirror.yml`](.github/workflows/terraform-mirror.yml) | `directory`, `state-directory` | `contents: read` | Copies HCP's state into the fallback's encrypted local state |
 | [`terraform-failback.yml`](.github/workflows/terraform-failback.yml) | `confirm`, `directory`, `state-directory` | `contents: read` | Pushes the fallback's state back to HCP after a fallback apply |
