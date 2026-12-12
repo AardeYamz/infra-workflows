@@ -51,9 +51,11 @@ on:
         type: boolean
         default: true
       runs-on:
-        description: Runner label. Empty means the caller's vars.RUNNER, else ubuntu-26.04.
+        description: >-
+          Runner label. Defaults to GitHub-hosted, not the caller's vars.RUNNER: the runs this re-runs were lost with a
+          self-hosted runner, and a retry queued on that same pool waits for it to come back.
         type: string
-        default: ''
+        default: ubuntu-26.04
 
 permissions: {}
 
@@ -64,7 +66,7 @@ jobs:
       && github.event.workflow_run.conclusion == 'failure'
       && github.event.workflow_run.head_repository.full_name == github.repository
       && (!inputs.check || github.event.workflow_run.run_attempt < inputs.max-attempts)
-    runs-on: ${{ inputs.runs-on || vars.RUNNER || 'ubuntu-26.04' }}
+    runs-on: ${{ inputs.runs-on || 'ubuntu-26.04' }}
     timeout-minutes: 40   # covers the longest allowed wait (30 minutes) plus the re-run
     permissions:
       actions: write
