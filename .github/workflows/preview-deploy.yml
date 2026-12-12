@@ -56,8 +56,9 @@ name: Preview deploy
 # Data-only previews (`pr-data-paths`) store no artifacts, for private repos short of artifact quota. No preview-build.yml and
 # no PR code: the deploy job runs the default branch's build once for itself, then once per open PR with only the listed
 # paths replaced by that PR's copy. A PR holding a symlink there is refused. The caller still starts the deploy from its PR
-# events through preview-dispatch-broker.yml. Use it only when the build has no third-party packages (it runs beside the
-# deploy token's job) and when its build code keeps what it reads from those paths inside them: a PR's data must not be able to
+# events through preview-dispatch-broker.yml. With `install`, the default branch's packages are installed first (the PRs' package
+# files are never used) and shared by every build. They then run in the deploy token's job, so keep the install to a locked
+# `npm ci --ignore-scripts` or similar; a package that stays compromised could read the token. Use it only when its build code keeps what it reads from those paths inside them: a PR's data must not be able to
 # name a file elsewhere on the runner. A PR's changes to the build code itself do not show in its preview.
 #
 # The site is staged in `site/`: the default branch's build at `site/<main-dest>`, each PR at `site/<pr-path>`. `stage-command`
@@ -256,11 +257,10 @@ jobs:
           DATA: ${{ inputs.pr-data-paths }}
           BUILD: ${{ inputs.main-build }}
           OUTPUT: ${{ inputs.main-output }}
-          PACKAGES: ${{ inputs.install }}
         run: |
           if test -n "$DATA"; then
-            test -n "$BUILD" && test -n "$OUTPUT" && test -z "$PACKAGES" ||
-              { echo "::error::pr-data-paths needs main-build and main-output, and no install"; exit 1; }
+            test -n "$BUILD" && test -n "$OUTPUT" ||
+              { echo "::error::pr-data-paths needs main-build and main-output"; exit 1; }
           else
             test -n "$BUILD_WORKFLOW" || { echo "::error::Set build-workflow or pr-data-paths"; exit 1; }
           fi
@@ -283,6 +283,13 @@ jobs:
         with:
           python-version: ${{ inputs.python-version }}
           cache: ''
+
+      # Data-only previews: the default branch's packages, once; every build links them in. No token in the environment.
+      - name: Install the default branch's packages
+        if: inputs.pr-data-paths != '' && inputs.install != ''
+        env:
+          INSTALL: ${{ inputs.install }}
+        run: env -u GH_TOKEN bash -ec 'eval "$INSTALL"'
 
       # For each open same-repo PR: its head's build if there is one; else, if the newest build job for that head failed, a
       # "did not build" note; else (still building, held for approval) the PR's newest earlier build, so its preview stays up
@@ -391,7 +398,10 @@ jobs:
           # A clean copy of the default branch for each build; --no-hardlinks keeps a build from touching this checkout.
           # PREVIEW_PR is the PR number being built, empty for the default branch.
           build() { (cd "$work" && env -u GH_TOKEN PREVIEW_PR="${1:-}" BUILD="$BUILD" bash -ec 'eval "$BUILD"'); }
-          fresh() { rm -rf "$work"; git clone -q --no-hardlinks . "$work"; }
+          fresh() {
+            rm -rf "$work"; git clone -q --no-hardlinks . "$work"
+            if test -d node_modules; then ln -s "$PWD/node_modules" "$work/node_modules"; fi   # the default branch's packages
+          }
           fresh; build
           mkdir -p "site/$MAIN_DEST"; cp -r "$work/$MAIN_OUTPUT/." "site/$MAIN_DEST/"
           while read -r n sha; do
