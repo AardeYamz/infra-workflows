@@ -35,6 +35,14 @@ on:
         description: The broker's token address. Empty renders nothing.
         type: string
         default: ''
+      layout:
+        description: Layout engine for every diagram (dagre, elk or tala). Empty uses each diagram's own vars.
+        type: string
+        default: ''
+      pad:
+        description: Padding in pixels for every diagram. Empty uses each diagram's own vars.
+        type: string
+        default: ''
       runs-on:
         description: Runner label. Empty means the caller's vars.RUNNER, else ubuntu-26.04.
         type: string
@@ -74,3 +82,5 @@ jobs:
         uses: $/d2-render
         with:
           token: ${{ steps.broker.outputs.token }}
+          layout: ${{ inputs.layout }}
+          pad: ${{ inputs.pad }}
