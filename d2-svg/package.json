@@ -1,5 +1,5 @@
 {
-  "name": "d2-render",
+  "name": "d2-svg",
   "private": true,
   "type": "module",
   "description": "Renders every tracked *.d2 file in a repository to a sibling *.svg using D2.js (the official WASM build of d2).",
