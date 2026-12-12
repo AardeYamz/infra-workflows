@@ -56,6 +56,16 @@ class RenderTest(unittest.TestCase):
         self.assertEqual(self.git("log", "-1", "--format=%s", "origin/feat"), "docs: re-render diagrams")
         self.assertEqual(self.git("diff", "--name-only", "origin/feat~1", "origin/feat").split(), ["x.svg"])
 
+    def test_layout_and_pad_override(self):
+        self.write("x.d2", "a -> b -> c\n")
+        self.git("commit", "-qam", "change")
+        os.environ["D2_PAD"] = "7"
+        self.addCleanup(os.environ.pop, "D2_PAD", None)
+        self.render()
+        self.git("checkout", "-q", "origin/feat")
+        svg = open(os.path.join(self.work, "x.svg")).read()
+        self.assertIn('viewBox="-8 -8', svg)
+
     def test_current_picture_is_left_alone(self):
         self.write("x.d2", "a -> b\n")
         self.git("commit", "-qam", "same", "--allow-empty")
