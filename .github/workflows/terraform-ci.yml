@@ -113,12 +113,24 @@ jobs:
       tf-api-token: ${{ secrets.tf-api-token }}
       state-passphrase: ${{ secrets.state-passphrase }}
 
+  tag:
+    needs: [engine, lint, mirror]
+    if: ${{ !cancelled() && needs.engine.result == 'success' && needs.lint.result == 'success' && needs.engine.outputs.engine == 'terraform' }}
+    permissions:
+      contents: write # the tf-* tag
+    uses: ./.github/workflows/terraform-tag.yml
+    with:
+      directory: ${{ inputs.directory }}
+      paths: ${{ inputs.paths }}
+    secrets:
+      tf-api-token: ${{ secrets.tf-api-token }}
+
   apply:
     needs: [engine, lint, mirror]
     # A failed or skipped copy must not hold back HCP's release.
     if: ${{ !cancelled() && needs.engine.result == 'success' && needs.lint.result == 'success' }}
     permissions:
-      contents: write # the tf-* tag; the OpenTofu jobs take only what they declare
+      contents: read
       actions: read
       id-token: write
     uses: ./.github/workflows/terraform-apply.yml
