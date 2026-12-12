@@ -23,7 +23,16 @@ addEventListener('DOMContentLoaded', async () => {
     return span;
   };
 
-  agGrid.createGrid(document.getElementById('grid'), {
+  // Which columns show: a row of checkboxes above the grid. Author is off by default (mostly one person); the choice is
+  // remembered in this browser.
+  const KEY = 'pr-previews-columns';
+  const OFF_BY_DEFAULT = ['author'];
+  const load = () => { try { return JSON.parse(localStorage.getItem(KEY)); } catch { return null; } };
+  const save = hidden => { try { localStorage.setItem(KEY, JSON.stringify(hidden)); } catch { /* private window: not remembered */ } };
+  const saved = load();
+  const hidden = new Set(Array.isArray(saved) ? saved : OFF_BY_DEFAULT);
+
+  const api = agGrid.createGrid(document.getElementById('grid'), {
     theme: agGrid.themeQuartz.withParams({
       accentColor: 'var(--md-sys-color-primary)',
       backgroundColor: 'var(--md-sys-color-surface-container)',
@@ -49,17 +58,36 @@ addEventListener('DOMContentLoaded', async () => {
     domLayout: 'normal',
     defaultColDef: { sortable: true, filter: true, resizable: true },
     suppressDragLeaveHidesColumns: true,
+    // Short columns fit their content (header included); title and branch share the rest.
+    onFirstDataRendered: e => e.api.autoSizeColumns(['number', 'author', 'state', 'sha', 'updated']),
     overlayNoRowsTemplate: 'No open pull requests.',
     initialState: { sort: { sortModel: [{ colId: 'number', sort: 'desc' }] } },
     columnDefs: [
-      { field: 'number', headerName: '#', width: 90, filter: 'agNumberColumnFilter', cellRenderer: p => link(p.data.preview, `#${p.value}`) },
+      { field: 'number', headerName: '#', minWidth: 70, filter: 'agNumberColumnFilter', cellRenderer: p => link(p.data.preview, `#${p.value}`) },
       { field: 'title', flex: 3, minWidth: 200, cellRenderer: p => link(p.data.url, p.value) },
-      { field: 'author', flex: 1, minWidth: 100 },
+      { field: 'author', minWidth: 90 },
       { field: 'branch', flex: 2, minWidth: 160 },
-      { colId: 'state', headerName: 'State', width: 190, valueGetter: p => stateOf(p.data).label,
+      { colId: 'state', headerName: 'State', minWidth: 90, valueGetter: p => stateOf(p.data).label,
         filterValueGetter: p => stateOf(p.data).label, cellRenderer: p => badge(p.data) },
-      { field: 'sha', headerName: 'Commit', width: 110, cellStyle: { fontFamily: 'var(--yl-mono, monospace)' } },
-      { field: 'updated', headerName: 'Updated', flex: 1, minWidth: 185, filter: 'agDateColumnFilter', valueFormatter: p => new Date(p.value).toLocaleString() },
+      { field: 'sha', headerName: 'Commit', minWidth: 90, sortable: false, cellStyle: { fontFamily: 'var(--yl-mono, monospace)' } },
+      { field: 'updated', headerName: 'Updated', minWidth: 150, filter: 'agDateColumnFilter', valueFormatter: p => new Date(p.value).toLocaleString() },
     ],
   });
+
+  const picker = document.getElementById('columns');
+  for (const col of api.getColumns()) {
+    const id = col.getColId();
+    const label = document.createElement('label');
+    const box = document.createElement('input');
+    box.type = 'checkbox';
+    box.checked = !hidden.has(id);
+    box.addEventListener('change', () => {
+      box.checked ? hidden.delete(id) : hidden.add(id);
+      api.setColumnsVisible([id], box.checked);
+      save([...hidden]);
+    });
+    label.append(box, ' ', col.getColDef().headerName ?? id);
+    picker.append(label);
+  }
+  api.setColumnsVisible([...hidden], false);
 });

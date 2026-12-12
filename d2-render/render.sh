@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Re-renders the .d2 files each open PR changes to the .svg beside them, and commits the new pictures to the PR's branch.
 # Run in a checkout of the default branch with full history, with `d2` on PATH and GH_TOKEN (the pushing App token), GH_REPO
-# and BASE set. The only thing taken from a PR is its .d2 text, which d2 reads as data; no script of the PR runs.
+# and BASE set. D2_LAYOUT and D2_PAD, when set, override every diagram's own layout engine and padding. The only thing taken from a PR is its .d2 text, which d2 reads as data; no script of the PR runs.
 set -euo pipefail
 
 # The push token goes to git through the environment, never its arguments (a process list shows those).
@@ -13,6 +13,10 @@ if [ -n "${GH_TOKEN:-}" ]; then
 fi
 export GIT_AUTHOR_NAME='github-actions[bot]' GIT_AUTHOR_EMAIL='41898282+github-actions[bot]@users.noreply.github.com'
 export GIT_COMMITTER_NAME="$GIT_AUTHOR_NAME" GIT_COMMITTER_EMAIL="$GIT_AUTHOR_EMAIL"
+
+flags=()
+[ -z "${D2_LAYOUT:-}" ] || flags+=(--layout "$D2_LAYOUT")
+[ -z "${D2_PAD:-}" ] || flags+=(--pad "$D2_PAD")
 
 # Renders one PR. Its caller carries on to the next PR when this fails.
 render_one() {  # <number> <branch> <sha>
@@ -26,7 +30,7 @@ render_one() {  # <number> <branch> <sha>
   while IFS= read -r -d '' file; do
     case "$(basename "$file")" in _*) continue ;; esac
     out="${file%.d2}.svg"
-    d2 "$file" "$out" > /dev/null 2>&1 || { echo "::warning::PR #$number: d2 could not render $file; left alone."; continue; }
+    d2 "${flags[@]}" "$file" "$out" > /dev/null 2>&1 || { echo "::warning::PR #$number: d2 could not render $file; left alone."; continue; }
     git add -- "$out"
   done < <(git diff --name-only --diff-filter=d -z "$mb" "$sha" -- '*.d2')
   git diff --cached --quiet && { echo "PR #$number: pictures are current."; return 0; }

@@ -7,6 +7,12 @@ inputs:
   token:
     description: The token that pushes. It must be an App token, so the push starts the PR's checks.
     required: true
+  layout:
+    description: 'Layout engine applied to every diagram (dagre, elk or tala). Empty uses each diagram''s own vars.'
+    default: ''
+  pad:
+    description: 'Pixels of padding around every diagram. Empty uses each diagram''s own vars (d2''s default is 100).'
+    default: ''
 
 runs:
   using: composite
@@ -31,4 +37,6 @@ runs:
         GH_REPO: ${{ github.repository }}
         BASE: ${{ github.event.repository.default_branch }}
         SCRIPT: ${{ github.action_path }}/render.sh
+        D2_LAYOUT: ${{ inputs.layout }}
+        D2_PAD: ${{ inputs.pad }}
       run: PATH="$RUNNER_TEMP/d2/bin:$PATH" bash "$SCRIPT"
