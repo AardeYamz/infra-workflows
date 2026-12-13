@@ -1,7 +1,7 @@
-# How a change goes through CI, from push to deploy, and what each step checks. Rendered to pipeline.svg (see docs/pipeline.md):
+# How a change goes through CI, from push to deploy (steps 1-6). Rendered to pipeline.svg (see docs/pipeline.md):
 #   d2 --layout elk --pad 20 docs/pipeline.d2 docs/pipeline.svg
 # Each numbered step is a dotted box with its number in the label; the steps match docs/pipeline.md.
-# Boxes hold short names; put details in the key table at the bottom, under the box's letter.
+# Boxes hold short names; put details in the key table (pipeline-key.d2, and in docs/pipeline.md) under the box's letter.
 direction: right
 
 classes: {
@@ -121,49 +121,11 @@ s6: "6. On main" {
 s5.push -> s6.ship
 s5.push -> s6.sync
 
-scheduled: "On a schedule" {
-  class: step
-  cron: "schedule or manual [Z]" {class: trigger}
-  checks: "scheduled checks" {
-    class: group
-    direction: down
-    drift: "terraform-drift [AA]" {class: report}
-    trivy: "trivy-images [AB]" {class: report}
-    zap: "zap-baseline [AC]" {class: report}
-    scorecard: "scorecard [AD]" {class: report}
-    hourly: "sync-clock [AE]" {class: write}
-  }
-  cron -> checks
+keylink: "Key: what each [letter] means" {
+  shape: page
+  link: pipeline-key.svg
 }
-
-shared: "Changing a shared workflow (infra-workflows)" {
-  class: step
-  direction: down
-  selftest: "Self-test [AF]" {class: block}
-  release: "release [AG]" {class: write}
-  bump: "bump-consumers [AH]" {class: write}
-  selftest -> release: "merged"
-  release -> bump
+otherlink: "Scheduled checks and\nshared workflow changes" {
+  shape: page
+  link: pipeline-other.svg
 }
-
-key: |||md
-  | Key | Detail | Key | Detail |
-  | --- | --- | --- | --- |
-  | **A** | PR opened or pushed<br/>(people, Claude, Dependabot,<br/>chore/workflows-bump, sync-prs) | **R** | preview-deploy<br/>single lane: newest build of every PR<br/>(+ main) to Cloudflare or Vercel,<br/>comments the preview link |
-  | **B** | repo's ci.yml: a thin caller<br/>triggers, concurrency, permissions,<br/>`uses: infra-workflows/ci.yml@<sha> # vX.Y.Z`<br/>with: d2, test, branch-limit, ... | **S** | branch-limit-comment<br/>lists branches to delete<br/>(broker token: pr-comment) |
-  | **C** | changes<br/>PR: docs-only? (skips tests)<br/>main: tested pins-only merge?<br/>(skips lint and tests) | **T** | retry<br/>re-runs jobs lost with a runner,<br/>up to 3 tries (broker: retry) |
-  | **D** | actionlint<br/>workflow syntax, expressions,<br/>shellcheck on run: scripts | **U** | automerge / dependabot-auto-merge<br/>safe Dependabot bumps merge<br/>once the gate passed (broker: merge) |
-  | **E** | zizmor<br/>injection, unpinned actions,<br/>overscoped tokens; SARIF on public repos | **V** | review: preview link, check results,<br/>threads resolved |
-  | **F** | mermaid-lint<br/>every mermaid block parses | **W** | push to main<br/>CI runs again on main<br/>(back to 2) |
-  | **G** | d2-lint<br/>every .d2 compiles and lays out | **X** | deploy / release / terraform-release<br/>needs the CI job; secrets in<br/>protected environments |
-  | **H** | gitleaks<br/>secrets in the run's new commits<br/>fails on any finding | **Y** | sync-prs-broker<br/>merges main into open, behind PRs<br/>(back to 1 for each) |
-  | **I** | osv-scanner<br/>known-vulnerable dependencies<br/>PR fails only on ones it adds | **Z** | schedule or manual<br/>(caller owns the cron) |
-  | **J** | sast (Opengrep)<br/>semgrep security rules<br/>PR fails on new ERROR findings | **AA** | terraform-drift<br/>plan without apply;<br/>one issue while drifted |
-  | **K** | codeql<br/>semantic code analysis<br/>(opt-in, needs code scanning) | **AB** | trivy-images<br/>fixable HIGH/CRITICAL CVEs<br/>in container images |
-  | **L** | dependency-review<br/>PR adds a vulnerable package?<br/>(opt-in, PRs only) | **AC** | zap-baseline<br/>passive scan of the live site:<br/>headers, cookies, mixed content |
-  | **M** | Branch limit<br/>repo over 40 branches?<br/>(PRs only) | **AD** | scorecard<br/>OpenSSF repo hygiene |
-  | **N** | test / tests (matrix)<br/>install + the repo's own tests<br/>skipped on docs-only PRs | **AE** | sync-clock (hourly)<br/>infra-sites: sync PRs,<br/>retry lost runs |
-  | **O** | ci / gate<br/>every required job succeeded<br/>(the only required check) | **AF** | Self-test<br/>linters on broken fixtures,<br/>templates at the PR's commit |
-  | **P** | preview-build<br/>builds each PR commit once<br/>artifact `pr-<n>-<sha>`, no secrets | **AG** | release<br/>tag vX.Y.Z, move v1 |
-  | **Q** | preview-dispatch-broker<br/>starts the deploy | **AH** | bump-consumers<br/>opens a chore/workflows-bump PR<br/>in every repo (back to 1),<br/>auto-merged when green |
-||| {near: bottom-center}

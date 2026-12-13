@@ -1,0 +1,34 @@
+# The key to the [letters] in pipeline.d2 and pipeline-other.d2. Rendered to pipeline-key.svg (see docs/pipeline.md):
+#   d2 --layout elk --pad 20 docs/pipeline-key.d2 docs/pipeline-key.svg
+# The same rows are in docs/pipeline.md as text: change both together.
+
+key: |||md
+  | Key | Detail | Key | Detail |
+  | --- | --- | --- | --- |
+  | **A** | PR opened or pushed<br/>(people, Claude, Dependabot,<br/>chore/workflows-bump, sync-prs) | **R** | preview-deploy<br/>single lane: newest build of every PR<br/>(+ main) to Cloudflare or Vercel,<br/>comments the preview link |
+  | **B** | repo's ci.yml: a thin caller<br/>triggers, concurrency, permissions,<br/>`uses: infra-workflows/ci.yml@<sha> # vX.Y.Z`<br/>with: d2, test, branch-limit, ... | **S** | branch-limit-comment<br/>lists branches to delete<br/>(broker token: pr-comment) |
+  | **C** | changes<br/>PR: docs-only? (skips tests)<br/>main: tested pins-only merge?<br/>(skips lint and tests) | **T** | retry<br/>re-runs jobs lost with a runner,<br/>up to 3 tries (broker: retry) |
+  | **D** | actionlint<br/>workflow syntax, expressions,<br/>shellcheck on run: scripts | **U** | automerge / dependabot-auto-merge<br/>safe Dependabot bumps merge<br/>once the gate passed (broker: merge) |
+  | **E** | zizmor<br/>injection, unpinned actions,<br/>overscoped tokens; SARIF on public repos | **V** | review: preview link, check results,<br/>threads resolved |
+  | **F** | mermaid-lint<br/>every mermaid block parses | **W** | push to main<br/>CI runs again on main<br/>(back to 2) |
+  | **G** | d2-lint<br/>every .d2 compiles and lays out | **X** | deploy / release / terraform-release<br/>needs the CI job; secrets in<br/>protected environments |
+  | **H** | gitleaks<br/>secrets in the run's new commits<br/>fails on any finding | **Y** | sync-prs-broker<br/>merges main into open, behind PRs<br/>(back to 1 for each) |
+  | **I** | osv-scanner<br/>known-vulnerable dependencies<br/>PR fails only on ones it adds | **Z** | schedule or manual<br/>(caller owns the cron) |
+  | **J** | sast (Opengrep)<br/>semgrep security rules<br/>PR fails on new ERROR findings | **AA** | terraform-drift<br/>plan without apply;<br/>one issue while drifted |
+  | **K** | codeql<br/>semantic code analysis<br/>(opt-in, needs code scanning) | **AB** | trivy-images<br/>fixable HIGH/CRITICAL CVEs<br/>in container images |
+  | **L** | dependency-review<br/>PR adds a vulnerable package?<br/>(opt-in, PRs only) | **AC** | zap-baseline<br/>passive scan of the live site:<br/>headers, cookies, mixed content |
+  | **M** | Branch limit<br/>repo over 40 branches?<br/>(PRs only) | **AD** | scorecard<br/>OpenSSF repo hygiene |
+  | **N** | test / tests (matrix)<br/>install + the repo's own tests<br/>skipped on docs-only PRs | **AE** | sync-clock (hourly)<br/>infra-sites: sync PRs,<br/>retry lost runs |
+  | **O** | ci / gate<br/>every required job succeeded<br/>(the only required check) | **AF** | Self-test<br/>linters on broken fixtures,<br/>templates at the PR's commit |
+  | **P** | preview-build<br/>builds each PR commit once<br/>artifact `pr-<n>-<sha>`, no secrets | **AG** | release<br/>tag vX.Y.Z, move v1 |
+  | **Q** | preview-dispatch-broker<br/>starts the deploy | **AH** | bump-consumers<br/>opens a chore/workflows-bump PR<br/>in every repo (back to 1),<br/>auto-merged when green |
+|||
+
+mainlink: "A change, PR to deploy" {
+  shape: page
+  link: pipeline.svg
+}
+otherlink: "Scheduled checks and\nshared workflow changes" {
+  shape: page
+  link: pipeline-other.svg
+}
