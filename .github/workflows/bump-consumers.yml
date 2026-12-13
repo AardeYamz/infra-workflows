@@ -153,8 +153,6 @@ jobs:
 
             Opened by [this Bump consumers run](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}/attempts/${{ github.run_attempt }}), which merges the PR once its workflow runs pass.
 
-            🤖 Generated with [Claude Code](https://claude.com/claude-code)
-
       - name: Wait for the PR's workflow runs, then merge
         if: steps.pr.outputs.pull-request-number != '' && steps.pr.outputs.pull-request-operation != 'closed'
         env:
