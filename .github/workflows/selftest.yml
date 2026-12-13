@@ -89,19 +89,22 @@ jobs:
     uses: ./.github/workflows/dependency-review.yml
 
   # The one-entry-point template: its combined lint job, its test jobs, and its codeql and dependency-review pass-throughs.
-  # Those two repeat the jobs above on purpose: it is the only run of ci.yml's inputs and gate with them on.
+  # Those two repeat the jobs above on purpose: it is the only run of ci.yml's inputs and gate with them on. Its
+  # branch-limit job (ci / branch-limit / Branch limit) is the one the caller's ci job grants pull-requests: write for.
   ci:
     permissions:
       contents: read
-      pull-requests: read
+      pull-requests: write     # lists changed files, and branch-limit comments on the PR
       security-events: write   # zizmor and codeql upload SARIF
       actions: read
+      id-token: write          # the nested sync-prs job; GitHub checks it at start even with sync-prs off
     uses: ./.github/workflows/ci.yml
     with:
       d2: true
       zizmor-advanced-security: false   # the `zizmor` job above uploads the SARIF
       codeql: true
       dependency-review: true
+      branch-limit: true
       node-version: 24
       test: node --version
       # Two parallel test jobs (ci / tests (node), ci / tests (shell)) to exercise the matrix and the gate.
