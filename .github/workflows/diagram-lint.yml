@@ -12,7 +12,8 @@ name: Diagram lint
 # therefore reaches a repo's diagrams at its next diagram change or manual run; `changed-only: false` lints every time.
 # Both linters are steps of one job, like ci.yml's lint job: each job costs a runner start, a checkout and its own copy of
 # the changed-files lookup, and most repos have one runner.
-# The linters are pinned below by SHA; bump them here, once, when mermaid-lint/ or d2-lint/ change.
+# The linters below use `$/`: this repo at the commit of this file, not the caller's checkout, so a change to
+# mermaid-lint/ or d2-lint/ takes effect here without a SHA bump. Callers pin this workflow.
 on:
   workflow_call:
     inputs:
@@ -69,7 +70,8 @@ jobs:
         if: steps.changed.outputs.lint == 'true'
         with:
           persist-credentials: false
-      - uses: AardeYamz/infra-workflows/mermaid-lint@5fd26095ad2ee2a5c6cc333e3ba85ffdb8da130f # 5fd2609 (initial import)
+      # `$/` is this repo at the commit of this file, not the caller's checkout.
+      - uses: $/mermaid-lint
         if: inputs.mermaid && steps.changed.outputs.lint == 'true'
-      - uses: AardeYamz/infra-workflows/d2-lint@5fd26095ad2ee2a5c6cc333e3ba85ffdb8da130f # 5fd2609 (initial import)
+      - uses: $/d2-lint
         if: inputs.d2 && steps.changed.outputs.lint == 'true'

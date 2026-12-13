@@ -247,12 +247,14 @@ jobs:
           advanced-security: ${{ (inputs.zizmor-advanced-security && github.event.repository.visibility == 'public') }}
           annotations: ${{ !(inputs.zizmor-advanced-security && github.event.repository.visibility == 'public') }}
 
+      # `$/` is this repo at the commit of this file, not the caller's checkout, so a change to mermaid-lint/ or
+      # d2-lint/ takes effect here without a SHA bump.
       - name: Mermaid diagrams
         if: ${{ !cancelled() && steps.diagrams.outputs.lint == 'true' }}
-        uses: AardeYamz/infra-workflows/mermaid-lint@5fd26095ad2ee2a5c6cc333e3ba85ffdb8da130f # 5fd2609 (initial import)
+        uses: $/mermaid-lint
       - name: D2 diagrams
         if: ${{ !cancelled() && inputs.d2 && steps.diagrams.outputs.lint == 'true' }}
-        uses: AardeYamz/infra-workflows/d2-lint@5fd26095ad2ee2a5c6cc333e3ba85ffdb8da130f # 5fd2609 (initial import)
+        uses: $/d2-lint
 
   # Secret scan. Only the commits this run adds: on a pull request base..merge (the PR's own commits), on a push
   # before..after (or, for a new branch or a force push, what the default branch lacks), else the whole history.
