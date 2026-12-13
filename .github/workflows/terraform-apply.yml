@@ -368,17 +368,14 @@ jobs:
           run-id: ${{ inputs.plan-run-id }}
           github-token: ${{ github.token }}
 
-      # From here HCP's state is behind this one: the engine stays on OpenTofu until terraform-failback.yml removes the mark.
-      - name: Mark the state as ahead of HCP
-        if: inputs.state-directory != ''
-        working-directory: .
-        env:
-          STATE_DIR: ${{ inputs.state-directory }}
-        run: date -u > "$STATE_DIR/${GITHUB_REPOSITORY#*/}.fallback"
-
       - name: Apply
         env:
           GITHUB_TOKEN: ${{ steps.broker.outputs.token || secrets.github-token }}
+          STATE_DIR: ${{ inputs.state-directory }}
         run: |
           tofu apply -input=false -no-color "$RUNNER_TEMP/tfplan" 2>&1 \
             | sed -E 's/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/<redacted>/g'
+          # Only a successful apply leaves HCP's state the older one: the engine stays on OpenTofu, telling later runs
+          # to keep using this state, until terraform-failback.yml pushes it back and removes the mark. The `shell: bash`
+          # default above runs this with `-e -o pipefail`, so a failed apply ends the step before the mark is written.
+          if [ -n "$STATE_DIR" ]; then date -u > "$STATE_DIR/${GITHUB_REPOSITORY#*/}.fallback"; fi
