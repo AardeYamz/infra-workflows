@@ -644,13 +644,36 @@ class GateTest(StepTest):
     """ci.yml's gate fails when an enabled gitleaks job did not succeed."""
 
     workflow = "ci.yml"
-    JOBS = ("DIAGRAMS", "ACTIONLINT", "ZIZMOR", "GITLEAKS", "OSV_SCANNER", "SAST", "CODEQL", "DEPENDENCY_REVIEW", "TEST", "TESTS")
+    JOBS = ("DIAGRAMS", "ACTIONLINT", "ZIZMOR", "GITLEAKS", "OSV_SCANNER", "SAST", "CODEQL", "DEPENDENCY_REVIEW", "BRANCH_LIMIT",
+            "TEST", "TESTS")
 
     def gate(self, gitleaks_enabled, gitleaks_result):
         env = {f"ENABLED_{j}": "false" for j in self.JOBS}
         env.update({f"RESULT_{j}": "skipped" for j in self.JOBS}, RESULT_CHANGES="skipped", REQUIRED="", EVENT="pull_request",
                    CODE="", PIN_ONLY="", ENABLED_GITLEAKS=gitleaks_enabled, RESULT_GITLEAKS=gitleaks_result)
         return self.run_step("Every required job succeeded", **env).returncode
+
+    def gate_with(self, **env):
+        """The gate's exit code with every job off and skipped, then `env` applied on top."""
+        base = {f"ENABLED_{j}": "false" for j in self.JOBS}
+        base.update({f"RESULT_{j}": "skipped" for j in self.JOBS}, RESULT_CHANGES="skipped", REQUIRED="", EVENT="pull_request",
+                    CODE="", PIN_ONLY="")
+        base.update(env)
+        return self.run_step("Every required job succeeded", **base).returncode
+
+    def test_a_failed_branch_limit_blocks_even_when_not_required(self):
+        self.assertEqual(self.gate_with(RESULT_BRANCH_LIMIT="failure"), 1)
+
+    def test_an_enabled_branch_limit_must_pass_on_a_pull_request(self):
+        self.assertEqual(self.gate_with(ENABLED_BRANCH_LIMIT="true", RESULT_BRANCH_LIMIT="skipped"), 1)
+        self.assertEqual(self.gate_with(ENABLED_BRANCH_LIMIT="true", RESULT_BRANCH_LIMIT="success"), 0)
+
+    def test_a_skipped_branch_limit_outside_a_pull_request_passes(self):
+        self.assertEqual(self.gate_with(ENABLED_BRANCH_LIMIT="true", RESULT_BRANCH_LIMIT="skipped", EVENT="push"), 0)
+
+    def test_required_can_name_branch_limit(self):
+        self.assertEqual(self.gate_with(REQUIRED="branch-limit", RESULT_BRANCH_LIMIT="skipped"), 1)
+        self.assertEqual(self.gate_with(REQUIRED="test", RESULT_TEST="success", RESULT_BRANCH_LIMIT="skipped"), 0)
 
     def test_a_finding_blocks(self):
         self.assertEqual(self.gate("true", "failure"), 1)
@@ -672,3 +695,52 @@ class GateTest(StepTest):
         env["RESULT_OSV_SCANNER"] = "success"
         self.assertEqual(self.run_step("Every required job succeeded", **env).returncode, 0)
 
+
+def workflow_jobs(workflow):
+    """Each top-level job of a workflow file, name -> the text of its block. Plain text, so it needs no YAML library."""
+    with open(os.path.join(WORKFLOWS, workflow), encoding="utf-8") as f:
+        body = f.read().split("\njobs:\n", 1)[1]
+    parts = re.split(r"^  ([a-z][\w-]*):\n", body, flags=re.M)
+    return dict(zip(parts[1::2], parts[2::2]))
+
+
+class OptInJobsTest(unittest.TestCase):
+    """ci.yml's opt-in branch-limit and sync-prs jobs: the grants stay on the job that needs them, and the gate counts the first."""
+
+    def setUp(self):
+        self.jobs = workflow_jobs("ci.yml")
+
+    def test_every_job_sets_its_own_permissions(self):
+        for name, block in self.jobs.items():
+            with self.subTest(job=name):
+                self.assertRegex(block, r"(?m)^    permissions:\n", f"{name} has no permissions of its own")
+
+    def test_only_branch_limit_can_comment_and_only_sync_prs_gets_an_oidc_token(self):
+        granted = {n: b for n, b in self.jobs.items() if re.search(r"(?m)^      pull-requests: write\b", b)}
+        self.assertEqual(list(granted), ["branch-limit"])
+        granted = {n: b for n, b in self.jobs.items() if re.search(r"(?m)^      id-token: write\b", b)}
+        self.assertEqual(list(granted), ["sync-prs"])
+
+    def test_branch_limit_is_a_pull_request_only_nested_call(self):
+        block = self.jobs["branch-limit"]
+        self.assertIn("uses: ./.github/workflows/branch-limit.yml", block)
+        self.assertIn("if: inputs.branch-limit && github.event_name == 'pull_request'", block)
+
+    def test_sync_prs_is_a_default_branch_push_with_no_needs(self):
+        block = self.jobs["sync-prs"]
+        self.assertIn("uses: ./.github/workflows/sync-prs-broker.yml", block)
+        self.assertNotRegex(block, r"(?m)^    needs:", "sync-prs must not wait for lint or tests")
+        self.assertIn("inputs.sync-prs && github.event_name == 'push' &&", block)
+        self.assertIn("github.ref == format('refs/heads/{0}', github.event.repository.default_branch)", block)
+
+    def test_the_gate_waits_for_branch_limit_and_not_for_sync_prs(self):
+        gate = self.jobs["gate"]
+        needs = re.search(r"(?m)^    needs: \[(.*)\]$", gate).group(1).split(", ")
+        self.assertIn("branch-limit", needs)
+        self.assertNotIn("sync-prs", needs)
+
+    def test_selftest_calls_ci_with_branch_limit_on(self):
+        ci_call = workflow_jobs("selftest.yml")["ci"]
+        self.assertIn("branch-limit: true", ci_call)
+        self.assertRegex(ci_call, r"(?m)^      pull-requests: write\b", "the caller must grant what branch-limit asks for")
+        self.assertRegex(ci_call, r"(?m)^      id-token: write\b", "the caller must grant what sync-prs asks for, even with it off")

@@ -22,15 +22,19 @@ name: CI
 #     ci:
 #       permissions:
 #         contents: read
-#         pull-requests: read     # lists a PR's changed files
+#         pull-requests: write    # lists a PR's changed files; branch-limit's comment job needs it too (checked at start)
 #         security-events: write  # zizmor and CodeQL upload SARIF
 #         actions: read
+#         id-token: write         # the broker's token for sync-prs; required even with sync-prs off (checked at start)
 #       uses: AardeYamz/infra-workflows/.github/workflows/ci.yml@<sha> # <tag>
 #       with:
 #         d2: true
+#         d2-check: true   # fail when a committed .svg beside a .d2 is stale
 #         node-version: 24
 #         install: npm ci
 #         test: npm test
+#         branch-limit: true      # optional; needs pull-requests: write above
+#         sync-prs: true          # optional; needs id-token: write above
 #
 # Parallel tests: instead of one `test` command, pass `tests`, a JSON list; each entry becomes its own job (check name
 # `ci / tests (<name>)`) and they all run at once alongside the lint jobs, so the run takes as long as the slowest one:
@@ -42,15 +46,30 @@ name: CI
 #
 # Check names are `ci / <job>` (e.g. `ci / test`, `ci / lint`). Leave `test` empty for a repo with no tests.
 #
-# Branch limit: not part of this workflow, so that only that check gets a token that can comment. Add branch-limit.yml as
-# a second job of the caller's CI workflow (its header shows how); the `ci` job keeps `pull-requests: read`.
+# Branch limit (opt-in, `branch-limit: true`, `max-branches` default 40): a nested branch-limit.yml job on pull requests,
+# check name `ci / branch-limit / Branch limit`. It is the only job here with `pull-requests: write`, so only it can comment
+# on the PR; every other job sets its own `permissions:`. The gate counts it: a failure always fails, and outside a pull
+# request it is skipped and counts as passed. Rulesets that require `branch-limit / Branch limit` by name must change to
+# `ci / gate` (or `ci / branch-limit / Branch limit`) when a repo turns this on.
+#
+# Sync (opt-in, `sync-prs: true`, plus `broker-url` and `ci-owned-paths`): a nested sync-prs-broker.yml job that runs on a
+# push to the default branch only, with no `needs:` and no gate. It replaces the repo's own sync.yml caller. The caller
+# must grant `id-token: write` on its `ci` job (the sample above does), and that holds even with `sync-prs` off: GitHub
+# checks every nested job's permissions when the run starts, so a caller without the grant fails to start (the same is
+# true of `pull-requests: write` for branch-limit). The job asks the token broker for the `sync`
+# grant, which is keyed on sync-prs-broker.yml, so it runs under that file's identity. It shares CI's concurrency
+# group (`ci-<ref>`, not cancelled on a push), so it waits behind a running CI run on `main` rather than starting at once.
+#
+# Every job in this file sets its own `permissions:`, so a grant the caller makes for one job (pull-requests: write,
+# id-token: write) reaches only the job that needs it.
 #
 # Gate: the last job, `ci / gate`, waits for every other job and fails unless every required one succeeded, so a repo can
 # require the single check `ci / gate` and never merge with a job unfinished, failed, cancelled or silently skipped.
 # By default every job the caller turned on is required. Narrow it per repo with `required`, a space-separated list of job
-# names (diagrams actionlint zizmor gitleaks osv-scanner sast codeql dependency-review test tests), e.g. `required: diagrams actionlint test`. A required job
-# must succeed; the only skips that count as passed are `test` and `tests` on a docs-only PR, lint and tests on a pins-only
-# merge, and `dependency-review` outside a PR. `diagrams`, `actionlint` and `zizmor` all stand for the `lint` job.
+# names (diagrams actionlint zizmor gitleaks osv-scanner sast codeql dependency-review branch-limit test tests), e.g.
+# `required: diagrams actionlint test`. A required job must succeed; the only skips that count as passed are `test` and
+# `tests` on a docs-only PR, lint and tests on a pins-only merge, `dependency-review` outside a PR, and `branch-limit`
+# outside a PR. `diagrams`, `actionlint` and `zizmor` all stand for the `lint` job.
 #
 # Secrets: `gitleaks` scans the commits a run adds (a PR's commits; a push's new commits; the whole history on a manual or
 # scheduled run) and fails on any finding, which fails `ci / gate`. It is on by default in every repo (`gitleaks: true`);
@@ -120,6 +139,20 @@ on:
         description: Comma-separated CodeQL languages.
         type: string
         default: javascript-typescript,actions
+      d2-check:
+        description: >-
+          Fail when a committed .svg beside a .d2 file differs from a fresh render (needs `d2`). A name starting with `_` is an
+          include. The fix is to re-render and commit; the d2-render-broker.yml caller does that on its own.
+        type: boolean
+        default: false
+      d2-layout:
+        description: Layout engine for d2-check (dagre, elk or tala). Empty uses each diagram's own vars.
+        type: string
+        default: ''
+      d2-pad:
+        description: Padding in pixels for d2-check. Empty uses each diagram's own vars.
+        type: string
+        default: ''
       dependency-review:
         description: Review dependency changes on pull requests.
         type: boolean
@@ -155,10 +188,34 @@ on:
           Space-separated git pathspecs that do not need the tests. A pull request that changes only these skips the test job.
         type: string
         default: ':(glob)**/*.md :(glob)docs/** LICENSE .gitignore'
+      branch-limit:
+        description: >-
+          Fail a pull request while the repo has more branches than max-branches (branch-limit.yml). Needs
+          pull-requests: write granted to the caller's ci job.
+        type: boolean
+        default: false
+      max-branches:
+        description: Most branches the repo may have, the default branch included (with branch-limit).
+        type: number
+        default: 40
+      sync-prs:
+        description: >-
+          Merge the default branch into the open PRs after a push to it (sync-prs-broker.yml). Needs id-token: write granted
+          to the caller's ci job.
+        type: boolean
+        default: false
+      broker-url:
+        description: Token broker address for sync-prs. Empty does nothing.
+        type: string
+        default: ''
+      ci-owned-paths:
+        description: Space-separated paths or pathspec globs only CI writes (sync-prs); main's copy wins in a merge.
+        type: string
+        default: ''
       required:
         description: >-
           Space-separated jobs that must succeed for `ci / gate` to pass (diagrams actionlint zizmor gitleaks osv-scanner
-          sast codeql dependency-review test tests). Empty means every job the caller turned on.
+          sast codeql dependency-review branch-limit test tests). Empty means every job the caller turned on.
         type: string
         default: ''
       timeout-minutes:
@@ -181,7 +238,7 @@ jobs:
     # `changes` is skipped on a pull request in a repo with no tests, hence the status function.
     if: >-
       !cancelled() && needs.changes.outputs.pin_only != 'true' &&
-      (inputs.diagrams || inputs.workflow-lint || inputs.zizmor)
+      (inputs.diagrams || inputs.workflow-lint || inputs.zizmor || inputs.d2-check)
     runs-on: ${{ inputs.runs-on || vars.RUNNER || 'ubuntu-26.04' }}
     timeout-minutes: 15
     permissions:
@@ -214,7 +271,7 @@ jobs:
           fi
           echo "lint=$lint" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: inputs.workflow-lint || inputs.zizmor || steps.diagrams.outputs.lint == 'true'
+        if: inputs.workflow-lint || inputs.zizmor || inputs.d2-check || steps.diagrams.outputs.lint == 'true'
         with:
           persist-credentials: false
 
@@ -255,6 +312,15 @@ jobs:
       - name: D2 diagrams
         if: ${{ !cancelled() && inputs.d2 && steps.diagrams.outputs.lint == 'true' }}
         uses: $/d2-lint
+      - name: Install d2
+        if: ${{ !cancelled() && inputs.d2-check }}
+        uses: $/d2-install
+      - name: D2 pictures are current
+        if: ${{ !cancelled() && inputs.d2-check }}
+        uses: $/d2-check
+        with:
+          layout: ${{ inputs.d2-layout }}
+          pad: ${{ inputs.d2-pad }}
 
   # Secret scan. Only the commits this run adds: on a pull request base..merge (the PR's own commits), on a push
   # before..after (or, for a new branch or a force push, what the default branch lacks), else the whole history.
@@ -543,6 +609,32 @@ jobs:
       fail-on-severity: ${{ inputs.dependency-review-severity }}
       runs-on: ${{ inputs.runs-on }}
 
+  # Opt-in branch limit (see the header). The only job with pull-requests: write in this file.
+  branch-limit:
+    if: inputs.branch-limit && github.event_name == 'pull_request'
+    permissions:
+      contents: read
+      pull-requests: write
+    uses: ./.github/workflows/branch-limit.yml
+    with:
+      max-branches: ${{ inputs.max-branches }}
+      runs-on: ${{ inputs.runs-on }}
+
+  # Opt-in merge of the default branch into open PRs (see the header). Not `needs:` anything and not counted by the gate.
+  # The only job with id-token: write in this file.
+  sync-prs:
+    if: >-
+      inputs.sync-prs && github.event_name == 'push' &&
+      github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/sync-prs-broker.yml
+    with:
+      broker-url: ${{ inputs.broker-url }}
+      ci-owned-paths: ${{ inputs.ci-owned-paths }}
+      runs-on: ${{ inputs.runs-on }}
+
   # Does this change need the checks? In a pull request, the tests unless every changed file is docs-only. On a push to
   # the default branch, neither lint nor tests when it is a merge that only moved pinned `uses:` versions and its exact
   # files already passed this workflow on the pull request. Anything else, or a failed lookup, runs everything.
@@ -637,6 +729,8 @@ jobs:
     name: tests (${{ matrix.name }})
     runs-on: ${{ inputs.runs-on || vars.RUNNER || 'ubuntu-26.04' }}
     timeout-minutes: ${{ matrix.timeout-minutes || inputs.timeout-minutes }}
+    permissions:
+      contents: read
     strategy:
       fail-fast: false
       matrix:
@@ -672,6 +766,8 @@ jobs:
     if: inputs.test != '' && needs.changes.outputs.code == 'true'
     runs-on: ${{ inputs.runs-on || vars.RUNNER || 'ubuntu-26.04' }}
     timeout-minutes: ${{ inputs.timeout-minutes }}
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -702,9 +798,11 @@ jobs:
   # job succeeded, so an unfinished or failed job can never be merged past.
   gate:
     if: always()
-    needs: [lint, gitleaks, osv-scanner, sast, codeql, dependency-review, changes, test, tests]
+    needs: [lint, gitleaks, osv-scanner, sast, codeql, dependency-review, branch-limit, changes, test, tests]
     runs-on: ${{ inputs.runs-on || vars.RUNNER || 'ubuntu-26.04' }}
     timeout-minutes: 5
+    permissions:
+      contents: read
     env:
       REQUIRED: ${{ inputs.required }}
       EVENT: ${{ github.event_name }}
@@ -718,6 +816,7 @@ jobs:
       ENABLED_GITLEAKS: ${{ inputs.gitleaks == 'true' || (inputs.gitleaks == 'auto' && github.event.repository.visibility == 'public') }}
       ENABLED_CODEQL: ${{ inputs.codeql }}
       ENABLED_DEPENDENCY_REVIEW: ${{ inputs.dependency-review }}
+      ENABLED_BRANCH_LIMIT: ${{ inputs.branch-limit }}
       ENABLED_TEST: ${{ inputs.test != '' }}
       ENABLED_TESTS: ${{ inputs.tests != '' }}
       RESULT_DIAGRAMS: ${{ needs.lint.result }}
@@ -728,6 +827,7 @@ jobs:
       RESULT_SAST: ${{ needs.sast.result }}
       RESULT_CODEQL: ${{ needs.codeql.result }}
       RESULT_DEPENDENCY_REVIEW: ${{ needs.dependency-review.result }}
+      RESULT_BRANCH_LIMIT: ${{ needs.branch-limit.result }}
       RESULT_CHANGES: ${{ needs.changes.result }}
       RESULT_TEST: ${{ needs.test.result }}
       RESULT_TESTS: ${{ needs.tests.result }}
@@ -738,11 +838,11 @@ jobs:
           fail=0
           val() { local n=$1; printf '%s' "${!n}"; }
           # A job that failed or was cancelled always fails the gate, required or not.
-          for j in DIAGRAMS ACTIONLINT ZIZMOR GITLEAKS OSV_SCANNER SAST CODEQL DEPENDENCY_REVIEW CHANGES TEST TESTS; do
+          for j in DIAGRAMS ACTIONLINT ZIZMOR GITLEAKS OSV_SCANNER SAST CODEQL DEPENDENCY_REVIEW BRANCH_LIMIT CHANGES TEST TESTS; do
             r=$(val "RESULT_$j")
             case "$r" in failure|cancelled) echo "::error::$j: $r"; fail=1 ;; esac
           done
-          for j in diagrams actionlint zizmor gitleaks osv-scanner sast codeql dependency-review test tests; do
+          for j in diagrams actionlint zizmor gitleaks osv-scanner sast codeql dependency-review branch-limit test tests; do
             up=$(printf '%s' "$j" | tr 'a-z-' 'A-Z_')
             enabled=$(val "ENABLED_$up")
             result=$(val "RESULT_$up")
@@ -758,6 +858,7 @@ jobs:
               if { test "$j" != codeql && test "$j" != dependency-review; } && test "$enabled" = true && test "$PIN_ONLY" = true && test "$RESULT_CHANGES" = success; then echo "ok: $j skipped (version pins only, passed on the pull request)"; continue; fi
               if { test "$j" = test || test "$j" = tests; } && test "$enabled" = true && test "$CODE" != true && test "$RESULT_CHANGES" = success; then echo "ok: test skipped (docs-only change)"; continue; fi
               if test "$j" = dependency-review && test "$EVENT" != pull_request; then echo "ok: dependency-review skipped (not a pull request)"; continue; fi
+              if test "$j" = branch-limit && test "$EVENT" != pull_request; then echo "ok: branch-limit skipped (not a pull request)"; continue; fi
             fi
             echo "::error::$j is required but its result is '$result'"; fail=1
           done
