@@ -63,9 +63,15 @@ Shape:
 - `branch-limit` (boolean, default `false`) and `max-branches` (number, default `40`).
 - A job `branch-limit` that calls `./.github/workflows/branch-limit.yml` (the same nesting as `codeql` and `dependency-review`), on `pull_request` only.
 - `ci / gate` counts it, and `required` accepts `branch-limit`. Skipped outside a PR counts as passed.
-- Default `false`: a caller that does not grant `pull-requests: write` would fail to start, so on-by-default would break every caller on the next bump. Flip the default once every caller grants it, if wanted.
+- Default `false`, but **that does not protect callers**. GitHub checks a nested job's `permissions:` when the run starts, even when its `if:` is false (seen on #171's first push: `startup_failure`). So once `ci.yml` has the nested `branch-limit` and `sync-prs` jobs, every caller must grant `pull-requests: write` and `id-token: write` on its `ci` job, whether or not it turns them on, or its CI does not start.
 
-Migration ([#167](https://github.com/AardeYamz/infra-workflows/issues/167)): the check's name becomes `ci / branch-limit / Branch limit`. The four public repos with rulesets (v3.yannislam.org, oneplus-dodge-updater, lam-yan-lik, infra-cf-worker) require `branch-limit / Branch limit` by name, so drop that context in the same change (the gate covers it) or their PRs wait for a check that never comes. Private repos have no rulesets on this plan.
+Order that keeps every repo green ([#167](https://github.com/AardeYamz/infra-workflows/issues/167)):
+
+1. In each caller, add `pull-requests: write` and `id-token: write` to the `ci` job's grants. This works with today's `ci.yml` too: its jobs set their own `permissions:`, so the extra grants are not used.
+2. Only when all 24 callers have them, merge and release the `ci.yml` change. Bump consumers merges its repin PRs on its own (`auto-merge`), so releasing first would break CI in every repo that lacks the grants.
+3. Then turn the inputs on and drop the copied jobs.
+
+Required check name: the check's name becomes `ci / branch-limit / Branch limit`. The four public repos with rulesets (v3.yannislam.org, oneplus-dodge-updater, lam-yan-lik, infra-cf-worker) require `branch-limit / Branch limit` by name, so drop that context in the same change (the gate covers it) or their PRs wait for a check that never comes. Private repos have no rulesets on this plan.
 
 ## 2. `sync.yml` → `ci.yml` input ([#166](https://github.com/AardeYamz/infra-workflows/issues/166))
 
