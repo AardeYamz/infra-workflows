@@ -72,7 +72,7 @@ Every one also takes `runs-on` (default: the caller's `vars.RUNNER`, else `ubunt
 
 | Workflow | Inputs | Caller grants | What it does |
 |---|---|---|---|
-| [`ci.yml`](.github/workflows/ci.yml) | `diagrams`, `d2`, `workflow-lint`, `zizmor`, `zizmor-advanced-security` (`true`; public repos only upload), `gitleaks` (`true`; `auto`: public repos only; `false`), `osv-scanner` (`true`), `sast` (`true`), `sast-languages`, `codeql`, `dependency-review`, `dependency-review-severity` (`moderate`), `test`, `install`, `node-version`, `python-version`, `docs-only-paths`, `required`, `tests` | One entry point: runs whichever of the checks below the caller turns on in one run (the diagram and workflow linters as steps of one `ci / lint` job; a pins-only merge that already passed on its PR is not checked again on the default branch), a `ci / gitleaks` secret scan of the run's new commits (pinned, checksum-checked binary; values redacted; a repo's `.gitleaks.toml` and `.gitleaksignore` apply) that fails the gate on any finding, a `ci / osv-scanner` dependency check (every ecosystem osv.dev knows; a PR fails only on vulnerabilities it adds, the rest are reported), a `ci / sast` Opengrep scan with the vulnerability-grade rules of semgrep/semgrep-rules (a PR fails only on ERROR findings it adds), plus a test job that a docs-only PR skips (so required checks still report), and a final `ci / gate` job that fails unless every required job succeeded, so a repo can require just `ci / gate`. `required` narrows which jobs the gate waits for (default: every enabled one) |
+| [`ci.yml`](.github/workflows/ci.yml) | `diagrams`, `d2`, `workflow-lint`, `zizmor`, `zizmor-advanced-security` (`true`; public repos only upload), `gitleaks` (`true`; `auto`: public repos only; `false`), `osv-scanner` (`true`), `sast` (`true`), `sast-languages`, `codeql`, `dependency-review`, `dependency-review-severity` (`moderate`), `test`, `install`, `node-version`, `python-version`, `docs-only-paths`, `branch-limit` (`false`; needs `pull-requests: write`), `max-branches` (`40`), `sync-prs` (`false`; needs `id-token: write`), `broker-url`, `ci-owned-paths`, `required`, `tests` | One entry point: runs whichever of the checks below the caller turns on in one run (the diagram and workflow linters as steps of one `ci / lint` job; a pins-only merge that already passed on its PR is not checked again on the default branch), a `ci / gitleaks` secret scan of the run's new commits (pinned, checksum-checked binary; values redacted; a repo's `.gitleaks.toml` and `.gitleaksignore` apply) that fails the gate on any finding, a `ci / osv-scanner` dependency check (every ecosystem osv.dev knows; a PR fails only on vulnerabilities it adds, the rest are reported), a `ci / sast` Opengrep scan with the vulnerability-grade rules of semgrep/semgrep-rules (a PR fails only on ERROR findings it adds), plus a test job that a docs-only PR skips (so required checks still report), and a final `ci / gate` job that fails unless every required job succeeded, so a repo can require just `ci / gate`. `required` narrows which jobs the gate waits for (default: every enabled one), a `ci / branch-limit` check that fails a PR while the repo is over `max-branches` (the nested `branch-limit.yml`; only that job can comment), and, with `sync-prs`, a push-to-default-branch job that merges the default branch into open PRs through the token broker (the nested `sync-prs-broker.yml`; no `needs:`, not gated) |
 | [`diagram-lint.yml`](.github/workflows/diagram-lint.yml) | `mermaid` (`true`), `d2` (`false`), `changed-only` (`true`) | `contents: read` | Runs `mermaid-lint` and/or `d2-lint`. On a PR or push that changes no `*.md` or `*.d2` file, the job passes without linting |
 | [`zizmor.yml`](.github/workflows/zizmor.yml) | `advanced-security` (`true`) | `contents: read`, `security-events: write`, `actions: read` | Lints workflow files with zizmor and uploads SARIF from public repos; private repos (no code scanning on a personal plan) and `false` get annotations and a failing job instead |
 | [`codeql.yml`](.github/workflows/codeql.yml) | `languages` (`javascript-typescript,actions`) | `contents: read`, `security-events: write`, `actions: read` | CodeQL analysis, uploaded to code scanning (needs code scanning) |
@@ -142,21 +142,33 @@ npm ci --prefix ../infra-workflows/d2-lint && node ../infra-workflows/d2-lint/li
 
 ## Consumers
 
-v3.yannislam.org, oneplus-dodge-updater and lam-yan-lik are public. lam-yan-lik is not in repos.json: Dependabot repins it. How each is built, with which keys: `docs/gitops.md` in the private dev-repos. None calls the deprecated `sync-prs`. Adding one: add its caller, then add it to repos.json in the private [dev-repos](https://github.com/AardeYamz/dev-repos) (the one repo list, also read by infra-sites) and to the GitHub App's installation, then run **Bump consumers** by hand (editing the list releases nothing, so nothing else gets a PR).
+23 repos call this one (every active repo in dev-repos' `repos.json` except this one), each from its own caller workflows, pinned by SHA. Every one calls `ci` and `branch-limit`; the table lists the rest, read from each repo's `main` branch. Per-repo build and key details: `docs/gitops.md` in the private dev-repos. Adding one: add its caller, then add it to repos.json in the private [dev-repos](https://github.com/AardeYamz/dev-repos) (the one repo list, also read by infra-sites) and to the GitHub App's installation, then run **Bump consumers** by hand (editing the list releases nothing, so nothing else gets a PR).
 
-| Repo | Calls |
+| Repo | Calls (besides `ci` and `branch-limit`, which every one calls) |
 |---|---|
-| [yl-37-bestick-rd](https://github.com/AardeYamz/yl-37-bestick-rd) | `actionlint`, `dependabot-auto-merge`, `diagram-lint`, `dispatch-after-merge`, `preview-build`, `preview-deploy` |
-| [lam-yan-lik](https://github.com/AardeYamz/lam-yan-lik) | `ci`, `dependabot-auto-merge`, `dispatch-after-merge`, `preview-build`, `preview-deploy`, `retry-failed` |
-| [yl-timeline](https://github.com/AardeYamz/yl-timeline), [yl-trips](https://github.com/AardeYamz/yl-trips) | `actionlint`, `dependabot-auto-merge`, `diagram-lint`, `dispatch-after-merge`, `preview-build`, `preview-deploy` |
-| [v3.yannislam.org](https://github.com/AardeYamz/v3.yannislam.org) | `actionlint`, `dependabot-auto-merge`, `dependency-review`, `diagram-lint`, `preview-build`, `preview-deploy`, `zizmor` |
-| [yl-theme](https://github.com/AardeYamz/yl-theme) | `actionlint`, `dependabot-auto-merge`, `diagram-lint` |
-| [infra-sites](https://github.com/AardeYamz/infra-sites) | `actionlint`, `dependabot-auto-merge`, `diagram-lint`, `zizmor` |
-| [scripts-cbcogb](https://github.com/AardeYamz/scripts-cbcogb) | `ci`, `branch-limit`, `dependabot-auto-merge`, `retry-failed` |
-| [scripts-organize](https://github.com/AardeYamz/scripts-organize), [infra-dns-access](https://github.com/AardeYamz/infra-dns-access), [infra-home-server](https://github.com/AardeYamz/infra-home-server) | `actionlint`, `dependabot-auto-merge`, `diagram-lint` |
-| [infra-dns](https://github.com/AardeYamz/infra-dns) | `actionlint`, `diagram-lint` |
-| [infra-token-broker](https://github.com/AardeYamz/infra-token-broker) | `ci` (its Worker is what `retry-broker` and `preview-dispatch-broker` ask) |
-| [scripts-finance](https://github.com/AardeYamz/scripts-finance) | `actionlint`, `dependabot-auto-merge` |
+| [yl-37-bestick-rd](https://github.com/AardeYamz/yl-37-bestick-rd) | automerge-broker, preview-deploy, preview-dispatch-broker, retry-broker, sync-prs-broker |
+| [dev-claude](https://github.com/AardeYamz/dev-claude) | – |
+| [oneplus-dodge-updater](https://github.com/AardeYamz/oneplus-dodge-updater) | dependabot-auto-merge, retry-broker, sync-prs-broker, version-bump-broker |
+| [scripts-organize](https://github.com/AardeYamz/scripts-organize) | dependabot-auto-merge, retry-failed |
+| [infra-dns](https://github.com/AardeYamz/infra-dns) | dependabot-auto-merge, retry-failed, terraform-ci, terraform-drift-ci, terraform-manual |
+| [infra-dns-access](https://github.com/AardeYamz/infra-dns-access) | dependabot-auto-merge, retry-failed, terraform-ci, terraform-drift-ci, terraform-manual |
+| [infra-sites](https://github.com/AardeYamz/infra-sites) | dependabot-auto-merge, retry-broker, sync-prs-broker, vercel-deploy-budget |
+| [scripts-finance](https://github.com/AardeYamz/scripts-finance) | dependabot-auto-merge, retry-failed |
+| [yl-messages](https://github.com/AardeYamz/yl-messages) | dependabot-auto-merge, retry-failed |
+| [dev-repos](https://github.com/AardeYamz/dev-repos) | dependabot-auto-merge, retry-failed |
+| [infra-home-server](https://github.com/AardeYamz/infra-home-server) | dependabot-auto-merge, retry-failed, trivy-images |
+| [infra-tailnet](https://github.com/AardeYamz/infra-tailnet) | dependabot-auto-merge, retry-failed, terraform-ci, terraform-drift-ci, terraform-manual |
+| [yl-timeline](https://github.com/AardeYamz/yl-timeline) | automerge-broker, preview-deploy, preview-dispatch-broker, retry-broker, sync-prs-broker |
+| [yl-trips](https://github.com/AardeYamz/yl-trips) | automerge-broker, preview-deploy, preview-dispatch-broker, retry-broker, sync-prs-broker |
+| [net-unifi](https://github.com/AardeYamz/net-unifi) | – |
+| [net-archer-c9](https://github.com/AardeYamz/net-archer-c9) | – |
+| [v3.yannislam.org](https://github.com/AardeYamz/v3.yannislam.org) | dependabot-auto-merge, preview-build, preview-deploy, preview-dispatch-broker, retry-broker, sync-prs-broker, zap-baseline |
+| [yl-theme](https://github.com/AardeYamz/yl-theme) | bump-repos-broker, dependabot-auto-merge, prune-versions-broker, retry-broker, sync-prs-broker |
+| [infra-cf-worker](https://github.com/AardeYamz/infra-cf-worker) | dependabot-auto-merge |
+| [infra-token-broker](https://github.com/AardeYamz/infra-token-broker) | – |
+| [yl-resume](https://github.com/AardeYamz/yl-resume) | – |
+| [lam-yan-lik](https://github.com/AardeYamz/lam-yan-lik) | automerge-broker, preview-build, preview-deploy, preview-dispatch-broker, retry-broker, zap-baseline |
+| [scripts-cbcogb](https://github.com/AardeYamz/scripts-cbcogb) | dependabot-auto-merge, retry-failed |
 
 Repo settings that workflow YAML can't set (currently "Always suggest updating pull request branches", and the `no-sync` label) live in [`.github/repo-settings.json`](.github/repo-settings.json). Run `scripts/apply-repo-settings.sh` after changing it or adding a consumer; it patches this repo and every repo in dev-repos `repos.json` with your own `gh` login (admin needed), or just the repos you pass as arguments.
 
