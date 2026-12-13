@@ -20,6 +20,7 @@ runs:
         D2_LAYOUT: ${{ inputs.layout }}
         D2_PAD: ${{ inputs.pad }}
       run: |
+        export PATH="$RUNNER_TEMP/d2/bin:$PATH"
         flags=()
         [ -z "$D2_LAYOUT" ] || flags+=(--layout "$D2_LAYOUT")
         [ -z "$D2_PAD" ] || flags+=(--pad "$D2_PAD")

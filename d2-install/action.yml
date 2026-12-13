@@ -1,5 +1,5 @@
 name: Install d2
-description: Installs the pinned d2 release (checked against its published SHA-256) and puts it first on PATH for later steps.
+description: Installs the pinned d2 release (checked against its published SHA-256) into $RUNNER_TEMP/d2/bin. Later steps put that on PATH themselves (a write to GITHUB_PATH is flagged by zizmor).
 
 runs:
   using: composite
@@ -16,4 +16,3 @@ runs:
         mkdir "$RUNNER_TEMP/d2"
         tar -xzf "$RUNNER_TEMP/d2.tar.gz" -C "$RUNNER_TEMP/d2" --strip-components=1
         "$RUNNER_TEMP/d2/bin/d2" --version
-        echo "$RUNNER_TEMP/d2/bin" >> "$GITHUB_PATH"

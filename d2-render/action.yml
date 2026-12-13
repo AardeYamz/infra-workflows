@@ -26,4 +26,4 @@ runs:
         SCRIPT: ${{ github.action_path }}/render.sh
         D2_LAYOUT: ${{ inputs.layout }}
         D2_PAD: ${{ inputs.pad }}
-      run: bash "$SCRIPT"
+      run: PATH="$RUNNER_TEMP/d2/bin:$PATH" bash "$SCRIPT"
