@@ -221,11 +221,14 @@ jobs:
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: preview-main-${{ github.run_id }}-${{ github.run_attempt }}
+          # No run_attempt: "re-run failed jobs" re-runs only the deploy job, at attempt 2, and the deploy has to find the
+          # build attempt 1 uploaded. overwrite lets a re-run of this job replace its own artifact instead of failing 409.
+          name: preview-main-${{ github.run_id }}
           path: ${{ inputs.main-output }}
           include-hidden-files: true   # _headers, .well-known
           if-no-files-found: error
           retention-days: 1
+          overwrite: true
 
   deploy:
     needs: main
@@ -298,6 +301,10 @@ jobs:
       # filter on: `workflow_run` has only id, repository_id, head_repository_id, head_branch and head_sha.)
       - name: Pick a build for each open PR
         if: inputs.pr-data-paths == ''
+        # shell: bash, so the step runs with -eo pipefail. Without pipefail a pipeline that starts with a failed `gh` returns
+        # its last command's status: the artifact list came out empty, every PR read as "no build yet", and the deploy
+        # replaced the whole site with the default branch only, green. Each `gh` call below is also checked on its own.
+        shell: bash
         run: |
           gh api --paginate "repos/$GH_REPO/actions/artifacts?per_page=100" --jq '
             .artifacts[]
@@ -305,17 +312,24 @@ jobs:
             | select(.workflow_run.head_repository_id == .workflow_run.repository_id)
             | (.name | capture("^pr-(?<n>[0-9]+)-(?<sha>[0-9a-f]{40})$")) as $m
             | select(.workflow_run.head_sha == $m.sha)
-            | "\(.created_at) \($m.n) \($m.sha) \(.id)"' | sort -r > "$RUNNER_TEMP/artifacts.txt"
+            | "\(.created_at) \($m.n) \($m.sha) \(.id)"' > "$RUNNER_TEMP/artifacts.raw" ||
+            { echo "::error::Could not list this repo's artifacts; nothing is staged."; exit 1; }
+          sort -r "$RUNNER_TEMP/artifacts.raw" > "$RUNNER_TEMP/artifacts.txt"
 
           : > "$RUNNER_TEMP/staged.txt"; : > "$RUNNER_TEMP/skipped.txt"
           # --limit: gh returns 30 results by default, which would silently drop the rest of a busy repo's previews.
-          gh pr list --state open --limit 1000 --json number,headRefOid,isCrossRepository \
-            --jq '.[] | select(.isCrossRepository | not) | "\(.number) \(.headRefOid)"' |
+          prs=$(gh pr list --state open --limit 1000 --json number,headRefOid,isCrossRepository \
+            --jq '.[] | select(.isCrossRepository | not) | "\(.number) \(.headRefOid)"') ||
+            { echo "::error::Could not list the open PRs; nothing is staged."; exit 1; }
           while read -r n head; do
+            test -n "$n" || continue
             pick=$(awk -v n="$n" -v s="$head" '$2 == n && $3 == s {print $3, $4; exit}' "$RUNNER_TEMP/artifacts.txt")
             if test -z "$pick"; then
               run=''
-              for id in $(gh api "repos/$GH_REPO/actions/workflows/$BUILD_WORKFLOW/runs?head_sha=$head&per_page=5" --jq '.workflow_runs[].id'); do
+              ids=$(gh api "repos/$GH_REPO/actions/workflows/$BUILD_WORKFLOW/runs?head_sha=$head&per_page=5" \
+                --jq '.workflow_runs[].id') ||
+                { echo "::error::Could not list the runs for $head."; exit 1; }
+              for id in $ids; do
                 # A reusable workflow's job is named "<caller job> / build (<n>, <sha>)".
                 job=$(gh api "repos/$GH_REPO/actions/runs/$id/jobs?per_page=100" \
                   --jq "[.jobs[] | select(.name | endswith(\"build ($n, $head)\"))][0] | select(. != null) | \"\(.conclusion) \(.html_url)\"")
@@ -328,14 +342,14 @@ jobs:
             fi
             if test -n "$pick"; then echo "$n $pick" >> "$RUNNER_TEMP/staged.txt"
             else echo "PR #$n @ ${head:0:7}: no build yet"; fi
-          done
+          done <<< "$prs"
           echo "Staged:"; cat "$RUNNER_TEMP/staged.txt"; echo "Did not build:"; cat "$RUNNER_TEMP/skipped.txt"
 
       - name: Get the default branch's build
         if: inputs.main-output != '' && inputs.pr-data-paths == ''
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: preview-main-${{ github.run_id }}-${{ github.run_attempt }}
+          name: preview-main-${{ github.run_id }}   # no run_attempt: the main job may not re-run with this one
           path: ${{ runner.temp }}/main
 
       - name: Stage site/
