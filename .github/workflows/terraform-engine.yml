@@ -1,9 +1,11 @@
 name: Terraform engine
 
 # Says which tool a run should use for a root with a cloud block: `terraform` (HCP Terraform, the primary) or `tofu` (OpenTofu
-# with the state on the runner, the fallback). It is tofu when HCP answers 4xx or 5xx or not at all, when a fallback apply has
-# left that state ahead of HCP (until terraform-failback.yml), or when `force` is tofu. A failed plan is not a reason: only HCP
-# being unavailable is. Without a token (Dependabot, forks) it says terraform, whose jobs skip themselves.
+# with the state on the runner, the fallback). It is tofu when HCP answers 5xx or not at all, when a fallback apply has left
+# that state ahead of HCP (until terraform-failback.yml), or when `force` is tofu. A failed plan is not a reason: only HCP being
+# unavailable is. A 4xx fails the run instead, because HCP is up: a bad or expired token, a wrong org or workspace, a rate limit.
+# A fallback apply would then land in the local state beside the real one. Without a token (Dependabot, forks) it says
+# terraform, whose jobs skip themselves.
 # Caller:
 #   jobs:
 #     engine:
@@ -90,6 +92,10 @@ jobs:
             "https://app.terraform.io/api/v2/organizations/$org/workspaces/$ws") || code=000
           case "$code" in
             2??) pick terraform "HCP answered $code" ;;
-            4??|5??|000) pick tofu "HCP answered $code" ;;
-            *) echo "::error::HCP answered $code, which is neither up nor down."; exit 1 ;;
+            5??|000) pick tofu "HCP answered $code" ;;
+            # HCP is up when it answers 4xx, so its state is the real one: a fallback apply would write the local copy beside it
+            # and the next mirror would throw that work away. A bad or expired token, a wrong org or workspace and a rate limit
+            # all stop the run here, and say which one it was.
+            401|403) echo "::error::HCP refused TF_API_TOKEN ($code). Renew the token; the engine is not switching to OpenTofu."; exit 1 ;;
+            *) echo "::error::HCP answered $code, which is neither up nor down. Fix the token, the org or the workspace, or set TF_ENGINE=tofu; the engine is not switching to OpenTofu."; exit 1 ;;
           esac
