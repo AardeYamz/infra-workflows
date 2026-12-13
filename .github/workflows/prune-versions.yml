@@ -238,8 +238,6 @@ jobs:
           body: |
             Removes ${{ steps.folders.outputs.gone }} (opened by the shared Prune versions workflow). Kept: the newest ${{ inputs.keep }}, plus every version a consumer still mentions on its default branch or an open PR.
 
-            🤖 Generated with [Claude Code](https://claude.com/claude-code)
-
       - name: Delete old tags
         if: inputs.tags && steps.plan.outputs.drop != ''
         env:

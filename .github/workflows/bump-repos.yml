@@ -160,8 +160,6 @@ jobs:
 
             ${{ matrix.entry.notes }}
 
-            🤖 Generated with [Claude Code](https://claude.com/claude-code)
-
       - name: Wait for the PR's workflow runs, then merge
         if: inputs.auto-merge && steps.pr.outputs.pull-request-number != '' && steps.pr.outputs.pull-request-operation != 'closed'
         env:

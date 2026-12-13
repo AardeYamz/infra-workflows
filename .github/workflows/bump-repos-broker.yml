@@ -212,5 +212,3 @@ jobs:
             ${{ inputs.body }}
 
             ${{ matrix.entry.notes }}
-
-            🤖 Generated with [Claude Code](https://claude.com/claude-code)
