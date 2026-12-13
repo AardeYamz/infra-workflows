@@ -167,7 +167,10 @@ jobs:
       id-token: write
     timeout-minutes: 20
     concurrency:
-      group: terraform-drift-tofu-${{ inputs.directory }}
+      # The group the apply, mirror and failback jobs take, not one of this job's own: this plan reads the copy of the
+      # state, so it must wait while a fallback apply writes it. cancel-in-progress stays false, so the plan runs after
+      # the write instead of being dropped, and the issue it opens names its own run.
+      group: tofu-state-${{ inputs.directory }}
       cancel-in-progress: false
     defaults:
       run:
