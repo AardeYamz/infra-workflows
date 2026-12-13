@@ -150,6 +150,7 @@ v3.yannislam.org, oneplus-dodge-updater and lam-yan-lik are public. lam-yan-lik 
 | [v3.yannislam.org](https://github.com/AardeYamz/v3.yannislam.org) | `actionlint`, `dependabot-auto-merge`, `dependency-review`, `diagram-lint`, `preview-build`, `preview-deploy`, `zizmor` |
 | [yl-theme](https://github.com/AardeYamz/yl-theme) | `actionlint`, `dependabot-auto-merge`, `diagram-lint` |
 | [infra-sites](https://github.com/AardeYamz/infra-sites) | `actionlint`, `dependabot-auto-merge`, `diagram-lint`, `zizmor` |
+| [scripts-cbcogb](https://github.com/AardeYamz/scripts-cbcogb) | `ci`, `branch-limit`, `dependabot-auto-merge`, `retry-failed` |
 | [scripts-organize](https://github.com/AardeYamz/scripts-organize), [infra-dns-access](https://github.com/AardeYamz/infra-dns-access), [infra-home-server](https://github.com/AardeYamz/infra-home-server) | `actionlint`, `dependabot-auto-merge`, `diagram-lint` |
 | [infra-dns](https://github.com/AardeYamz/infra-dns) | `actionlint`, `diagram-lint` |
 | [infra-token-broker](https://github.com/AardeYamz/infra-token-broker) | `ci` (its Worker is what `retry-broker` and `preview-dispatch-broker` ask) |
