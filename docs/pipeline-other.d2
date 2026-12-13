@@ -1,0 +1,61 @@
+# What runs outside a change's path: scheduled checks, and changing a shared workflow. Rendered to pipeline-other.svg (see docs/pipeline.md):
+#   d2 --layout elk --pad 20 docs/pipeline-other.d2 docs/pipeline-other.svg
+# The letters carry on from pipeline.d2; details are in pipeline-key.d2 and docs/pipeline.md.
+direction: right
+
+classes: {
+  step: {
+    label.near: outside-top-left
+    style: {fill: transparent; stroke: "#57606a"; stroke-dash: 4; stroke-width: 2; border-radius: 8; font-size: 28; bold: true}
+  }
+  group: {style: {fill: "#f6f8fa"; stroke: "#afb8c1"; font-size: 18; bold: false}}
+  trigger: {shape: oval; style: {fill: "#f3e8fd"; stroke: "#8250df"}}
+  block: {style: {fill: "#e8f1fb"; stroke: "#1f6feb"}}
+  report: {style: {fill: "#f6f8fa"; stroke: "#8c959f"; stroke-dash: 3}}
+  gate: {shape: diamond; style: {fill: "#dafbe1"; stroke: "#1a7f37"; bold: true}}
+  write: {style: {fill: "#fff4e5"; stroke: "#c77700"}}
+  ext: {style: {fill: "#eef7ee"; stroke: "#2e7d32"}}
+}
+
+legend: "Legend" {
+  class: group
+  near: bottom-left
+  t: "event" {class: trigger}
+  b: "check that can fail the gate" {class: block}
+  r: "opt-in or skipped when not needed" {class: report}
+  w: "job with a write token\n(runs main's copy, never PR code)" {class: write}
+}
+
+scheduled: "On a schedule" {
+  class: step
+  cron: "schedule or manual [Z]" {class: trigger}
+  checks: "scheduled checks" {
+    class: group
+    direction: down
+    drift: "terraform-drift [AA]" {class: report}
+    trivy: "trivy-images [AB]" {class: report}
+    zap: "zap-baseline [AC]" {class: report}
+    scorecard: "scorecard [AD]" {class: report}
+    hourly: "sync-clock [AE]" {class: write}
+  }
+  cron -> checks
+}
+
+shared: "Changing a shared workflow (infra-workflows)" {
+  class: step
+  direction: down
+  selftest: "Self-test [AF]" {class: block}
+  release: "release [AG]" {class: write}
+  bump: "bump-consumers [AH]" {class: write}
+  selftest -> release: "merged"
+  release -> bump
+}
+
+keylink: "Key: what each [letter] means" {
+  shape: page
+  link: pipeline-key.svg
+}
+mainlink: "A change, PR to deploy" {
+  shape: page
+  link: pipeline.svg
+}

@@ -1,6 +1,14 @@
 # How a change goes through CI
 
-From a push to a deploy, what each step checks, and which jobs may write. The diagram source is [`pipeline.d2`](pipeline.d2). Each numbered dotted box in the diagram is the step of the same number below. After editing it run `d2 --layout elk --pad 20 docs/pipeline.d2 docs/pipeline.svg` and commit both.
+From a push to a deploy, what each step checks, and which jobs may write. There are three diagrams; each links to the others when its SVG is opened on its own:
+
+| Diagram | Source | Shows |
+|---|---|---|
+| [A change, PR to deploy](pipeline.svg) | [`pipeline.d2`](pipeline.d2) | steps 1 to 6; each numbered dotted box is the step of the same number below |
+| [Outside a change](pipeline-other.svg) | [`pipeline-other.d2`](pipeline-other.d2) | scheduled checks, and changing a shared workflow |
+| [Key](pipeline-key.svg) | [`pipeline-key.d2`](pipeline-key.d2) | what each `[letter]` means, also [as text](#key) |
+
+After editing one, run `d2 --layout elk --pad 20 docs/<name>.d2 docs/<name>.svg` and commit both.
 
 ![The CI pipeline, from PR to deploy](pipeline.svg)
 
@@ -30,9 +38,54 @@ From a push to a deploy, what each step checks, and which jobs may write. The di
 5. **Review and merge**: the preview link, the check results and resolved threads. The merge pushes to `main`, which runs CI again (a pins-only merge skips lint and tests).
 6. **On `main`**, deploy, release and `terraform-release` jobs `needs:` the CI job and use secrets in protected environments; `sync-prs-broker` merges `main` into every open, behind PR, which starts step 1 for each.
 
+## Outside a change
+
+![Scheduled checks, and changing a shared workflow](pipeline-other.svg)
+
 **On a schedule**, each repo's own cron runs `terraform-drift` (plan without apply, one issue while drifted), `trivy-images` (fixable HIGH and CRITICAL image CVEs), `zap-baseline` (a passive scan of the live site) and Scorecard; `sync-clock` starts infra-sites' hourly PR sync and retry of lost runs.
 
 **Changing a shared workflow**: a PR here runs Self-test (the linters against broken fixtures, the templates at the PR's commit); merging releases `vX.Y.Z` and moves `v1`; `bump-consumers` opens a `chore/workflows-bump` PR in every repo, which goes through steps 1 to 6 and is merged once green.
+
+## Key
+
+The letters in the diagrams, as text (the same rows as [`pipeline-key.d2`](pipeline-key.d2); change both together).
+
+| Key | Detail |
+| --- | --- |
+| **A** | PR opened or pushed (people, Claude, Dependabot, chore/workflows-bump, sync-prs) |
+| **B** | repo's ci.yml, a thin caller: triggers, concurrency, permissions, `uses: infra-workflows/ci.yml@<sha> # vX.Y.Z`, with: d2, test, branch-limit, ... |
+| **C** | changes: on a PR, docs-only? (skips tests); on main, tested pins-only merge? (skips lint and tests) |
+| **D** | actionlint: workflow syntax, expressions, shellcheck on run: scripts |
+| **E** | zizmor: injection, unpinned actions, overscoped tokens; SARIF on public repos |
+| **F** | mermaid-lint: every mermaid block parses |
+| **G** | d2-lint: every .d2 compiles and lays out |
+| **H** | gitleaks: secrets in the run's new commits, fails on any finding |
+| **I** | osv-scanner: known-vulnerable dependencies, PR fails only on ones it adds |
+| **J** | sast (Opengrep): semgrep security rules, PR fails on new ERROR findings |
+| **K** | codeql: semantic code analysis (opt-in, needs code scanning) |
+| **L** | dependency-review: PR adds a vulnerable package? (opt-in, PRs only) |
+| **M** | Branch limit: repo over 40 branches? (PRs only) |
+| **N** | test / tests (matrix): install + the repo's own tests, skipped on docs-only PRs |
+| **O** | ci / gate: every required job succeeded (the only required check) |
+| **P** | preview-build: builds each PR commit once, artifact `pr-<n>-<sha>`, no secrets |
+| **Q** | preview-dispatch-broker: starts the deploy |
+| **R** | preview-deploy: single lane, newest build of every PR (+ main) to Cloudflare or Vercel; comments the preview link |
+| **S** | branch-limit-comment: lists branches to delete (broker token: pr-comment) |
+| **T** | retry: re-runs jobs lost with a runner, up to 3 tries (broker: retry) |
+| **U** | automerge / dependabot-auto-merge: safe Dependabot bumps merge once the gate passed (broker: merge) |
+| **V** | review: preview link, check results, threads resolved |
+| **W** | push to main: CI runs again on main (back to 2) |
+| **X** | deploy / release / terraform-release: needs the CI job; secrets in protected environments |
+| **Y** | sync-prs-broker: merges main into open, behind PRs (back to 1 for each) |
+| **Z** | schedule or manual (caller owns the cron) |
+| **AA** | terraform-drift: plan without apply; one issue while drifted |
+| **AB** | trivy-images: fixable HIGH/CRITICAL CVEs in container images |
+| **AC** | zap-baseline: passive scan of the live site: headers, cookies, mixed content |
+| **AD** | scorecard: OpenSSF repo hygiene |
+| **AE** | sync-clock (hourly): infra-sites: sync PRs, retry lost runs |
+| **AF** | Self-test: linters on broken fixtures, templates at the PR's commit |
+| **AG** | release: tag vX.Y.Z, move v1 |
+| **AH** | bump-consumers: opens a chore/workflows-bump PR in every repo (back to 1), auto-merged when green |
 
 ## Rules every template follows
 
