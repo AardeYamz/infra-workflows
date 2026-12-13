@@ -97,6 +97,7 @@ jobs:
       pull-requests: write     # lists changed files, and branch-limit comments on the PR
       security-events: write   # zizmor and codeql upload SARIF
       actions: read
+      id-token: write          # the nested sync-prs job; GitHub checks it at start even with sync-prs off
     uses: ./.github/workflows/ci.yml
     with:
       d2: true

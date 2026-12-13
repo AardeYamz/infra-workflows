@@ -743,3 +743,4 @@ class OptInJobsTest(unittest.TestCase):
         ci_call = workflow_jobs("selftest.yml")["ci"]
         self.assertIn("branch-limit: true", ci_call)
         self.assertRegex(ci_call, r"(?m)^      pull-requests: write\b", "the caller must grant what branch-limit asks for")
+        self.assertRegex(ci_call, r"(?m)^      id-token: write\b", "the caller must grant what sync-prs asks for, even with it off")

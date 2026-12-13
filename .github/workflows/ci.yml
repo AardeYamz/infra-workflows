@@ -22,10 +22,10 @@ name: CI
 #     ci:
 #       permissions:
 #         contents: read
-#         pull-requests: write    # lists a PR's changed files (read) and, with branch-limit: true, comments (write)
+#         pull-requests: write    # lists a PR's changed files; branch-limit's comment job needs it too (checked at start)
 #         security-events: write  # zizmor and CodeQL upload SARIF
 #         actions: read
-#         id-token: write         # with sync-prs: true, the broker's token for the default-branch sync
+#         id-token: write         # the broker's token for sync-prs; required even with sync-prs off (checked at start)
 #       uses: AardeYamz/infra-workflows/.github/workflows/ci.yml@<sha> # <tag>
 #       with:
 #         d2: true
@@ -53,7 +53,9 @@ name: CI
 #
 # Sync (opt-in, `sync-prs: true`, plus `broker-url` and `ci-owned-paths`): a nested sync-prs-broker.yml job that runs on a
 # push to the default branch only, with no `needs:` and no gate. It replaces the repo's own sync.yml caller. The caller
-# must grant `id-token: write` on its `ci` job (the sample above does). The job asks the token broker for the `sync`
+# must grant `id-token: write` on its `ci` job (the sample above does), and that holds even with `sync-prs` off: GitHub
+# checks every nested job's permissions when the run starts, so a caller without the grant fails to start (the same is
+# true of `pull-requests: write` for branch-limit). The job asks the token broker for the `sync`
 # grant, which is keyed on sync-prs-broker.yml, so it runs under that file's identity. It shares CI's concurrency
 # group (`ci-<ref>`, not cancelled on a push), so it waits behind a running CI run on `main` rather than starting at once.
 #
