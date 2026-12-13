@@ -77,6 +77,10 @@ jobs:
         if: steps.broker.outputs.source != 'broker'
         run: echo "::warning::No token from the broker; no picture was rendered."
 
+      - name: Install d2
+        if: steps.broker.outputs.source == 'broker'
+        uses: $/d2-install
+
       - name: Render open PRs' diagrams
         if: steps.broker.outputs.source == 'broker'
         uses: $/d2-render
