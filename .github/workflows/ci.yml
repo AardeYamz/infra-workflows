@@ -28,6 +28,7 @@ name: CI
 #       uses: AardeYamz/infra-workflows/.github/workflows/ci.yml@<sha> # <tag>
 #       with:
 #         d2: true
+#         d2-check: true   # fail when a committed .svg beside a .d2 is stale
 #         node-version: 24
 #         install: npm ci
 #         test: npm test
@@ -120,6 +121,20 @@ on:
         description: Comma-separated CodeQL languages.
         type: string
         default: javascript-typescript,actions
+      d2-check:
+        description: >-
+          Fail when a committed .svg beside a .d2 file differs from a fresh render (needs `d2`). A name starting with `_` is an
+          include. The fix is to re-render and commit; the d2-render-broker.yml caller does that on its own.
+        type: boolean
+        default: false
+      d2-layout:
+        description: Layout engine for d2-check (dagre, elk or tala). Empty uses each diagram's own vars.
+        type: string
+        default: ''
+      d2-pad:
+        description: Padding in pixels for d2-check. Empty uses each diagram's own vars.
+        type: string
+        default: ''
       dependency-review:
         description: Review dependency changes on pull requests.
         type: boolean
@@ -181,7 +196,7 @@ jobs:
     # `changes` is skipped on a pull request in a repo with no tests, hence the status function.
     if: >-
       !cancelled() && needs.changes.outputs.pin_only != 'true' &&
-      (inputs.diagrams || inputs.workflow-lint || inputs.zizmor)
+      (inputs.diagrams || inputs.workflow-lint || inputs.zizmor || inputs.d2-check)
     runs-on: ${{ inputs.runs-on || vars.RUNNER || 'ubuntu-26.04' }}
     timeout-minutes: 15
     permissions:
@@ -214,7 +229,7 @@ jobs:
           fi
           echo "lint=$lint" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: inputs.workflow-lint || inputs.zizmor || steps.diagrams.outputs.lint == 'true'
+        if: inputs.workflow-lint || inputs.zizmor || inputs.d2-check || steps.diagrams.outputs.lint == 'true'
         with:
           persist-credentials: false
 
@@ -255,6 +270,15 @@ jobs:
       - name: D2 diagrams
         if: ${{ !cancelled() && inputs.d2 && steps.diagrams.outputs.lint == 'true' }}
         uses: $/d2-lint
+      - name: Install d2
+        if: ${{ !cancelled() && inputs.d2-check }}
+        uses: $/d2-install
+      - name: D2 pictures are current
+        if: ${{ !cancelled() && inputs.d2-check }}
+        uses: $/d2-check
+        with:
+          layout: ${{ inputs.d2-layout }}
+          pad: ${{ inputs.d2-pad }}
 
   # Secret scan. Only the commits this run adds: on a pull request base..merge (the PR's own commits), on a push
   # before..after (or, for a new branch or a force push, what the default branch lacks), else the whole history.
