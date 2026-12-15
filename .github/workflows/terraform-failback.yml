@@ -116,12 +116,28 @@ jobs:
           [ -e "$mark" ] || { echo "::error::No fallback apply to push back: HCP's state is not behind."; exit 1; }
           umask 077
           state="$RUNNER_TEMP/local.tfstate"
-          trap 'rm -f "$state"' EXIT
+          remote="$RUNNER_TEMP/hcp.tfstate"
+          trap 'rm -f "$state" "$state.new" "$remote"' EXIT
           (cd "fallback/$TF_DIR" && tofu init -input=false -no-color > /dev/null && tofu state pull > "$state")
           # OpenTofu names providers by its own registry; Terraform knows them by HashiCorp's.
           sed -i 's#registry\.opentofu\.org/#registry.terraform.io/#g' "$state"
           cd "hcp/$TF_DIR"
           TF_ENCRYPTION='' terraform init -input=false -no-color > /dev/null
-          TF_ENCRYPTION='' terraform state push -force "$state"
+          TF_ENCRYPTION='' terraform state pull > "$remote"
+          jq -e '.lineage and (.serial > 0)' "$remote" > /dev/null || { echo "::error::HCP returned no state."; exit 1; }
+          # The push replaces HCP's state, so stop if it tracks anything the local one does not. Prints addresses only.
+          addresses='.resources[] | select(.mode == "managed") | . as $r | .instances[] | (.index_key // "" | tostring) as $k
+            | ([($r.module // empty), $r.type, $r.name] | join(".")) + "[" + $k + "]"'
+          # Separate commands, not process substitutions, so a jq error stops the step.
+          theirs=$(jq -r "$addresses" "$remote" | sort)
+          ours=$(jq -r "$addresses" "$state" | sort)
+          missing=$(comm -23 <(printf '%s\n' "$theirs") <(printf '%s\n' "$ours"))
+          if [ -n "$missing" ]; then
+            printf '::error::Not in the local state, so nothing was pushed:\n%s\n' "$missing"
+            exit 1
+          fi
+          # HCP only accepts its own lineage and a later serial. A fallback state built by import has a lineage of its own.
+          jq --slurpfile hcp "$remote" '.lineage = $hcp[0].lineage | .serial = ([.serial, $hcp[0].serial] | max + 1)' "$state" > "$state.new"
+          TF_ENCRYPTION='' terraform state push "$state.new"
           rm "$mark"
           echo "Pushed. Now plan in HCP: it should show no changes." >> "$GITHUB_STEP_SUMMARY"
