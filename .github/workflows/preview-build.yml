@@ -32,8 +32,8 @@ name: Preview build
 #         deploy-workflow: pr-previews-deploy.yml
 #
 # The caller's concurrency group must be per PR, as above, so a new push cancels only that PR's older run. A closed PR
-# builds nothing and only triggers the deploy, which drops it from the site. Dependabot PRs are not built by their own run
-# (a later run of anyone else builds them). Fork PRs are never built.
+# builds nothing and only triggers the deploy, which drops it from the site. Dependabot PRs are built by their own run like any other
+# (it needs the caller's job `permissions:` block for a write token, as dependabot-auto-merge.yml does). Fork PRs are never built.
 on:
   workflow_call:
     inputs:
@@ -85,8 +85,6 @@ permissions:
 
 jobs:
   list:
-    # Dependabot's PRs are built by the next run of anyone else (sync-prs never pushes to them).
-    if: github.actor != 'dependabot[bot]'
     runs-on: ${{ inputs.runs-on || vars.RUNNER || 'ubuntu-26.04' }}
     timeout-minutes: 10
     permissions:
@@ -182,8 +180,8 @@ jobs:
           retention-days: 14
 
   # Starts the deploy once this run's builds are done, including when some failed (those PRs get a "no preview" note) and
-  # when nothing needed building (a closed PR drops out). Runs no PR code. Fork and Dependabot runs have a read-only token
-  # and cannot dispatch; the next run of anyone else publishes their state.
+  # when nothing needed building (a closed PR drops out). Runs no PR code. Fork runs have a read-only token and cannot
+  # dispatch; the next run of anyone else publishes their state.
   deploy:
     needs: [list, build]
     if: ${{ inputs.dispatch && !cancelled() && needs.list.result == 'success' && needs.build.result != 'cancelled' }}

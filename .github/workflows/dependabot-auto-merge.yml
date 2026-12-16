@@ -37,6 +37,12 @@ on:
         description: Wait for this workflow's checks before merging. Leave empty when the calling job `needs:` CI.
         type: string
         default: ''
+      wait-for-preview:
+        description: >-
+          Wait, before merging, until preview-deploy.yml has commented on the PR that it deployed this head commit (or that
+          the commit did not build). Needs the repo's pr-previews workflows; leave false when it has none.
+        type: boolean
+        default: false
       merge-method:
         description: squash, merge or rebase.
         type: string
@@ -74,6 +80,32 @@ jobs:
         uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98 # v3.1.0
         with:
           github-token: ${{ github.token }}
+
+      # preview-deploy.yml comments `<!-- pr-previews -->` with the head commit's short sha once the deploy is live, or
+      # that the commit did not build. A failed build lets the merge go on: the PR's own checks decide it.
+      - name: Wait for the preview deploy
+        id: preview
+        if: >-
+          inputs.wait-for-preview &&
+          (steps.metadata.outputs.update-type != 'version-update:semver-major' || steps.metadata.outputs.dependency-type == 'direct:development')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          WAIT_MINUTES: ${{ inputs.timeout-minutes }}
+        run: |
+          short=${HEAD_SHA:0:7}
+          tries=$(( (WAIT_MINUTES > 60 ? 60 : WAIT_MINUTES) * 4 ))
+          for _ in $(seq 1 "$tries"); do
+            if gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/comments" \
+                --jq ".[] | select(.body | startswith(\"<!-- pr-previews -->\") and contains(\"\`$short\`\")) | .id" | grep -q .; then
+              echo "Preview step finished for $short."
+              exit 0
+            fi
+            sleep 15
+          done
+          echo "::error::No preview comment for $short in time; leaving the PR open."
+          exit 1
 
       # Only a notice: a comment that cannot be posted does not stop the merge.
       - name: Comment that the jobs passed
