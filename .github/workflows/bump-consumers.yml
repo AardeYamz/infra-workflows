@@ -6,7 +6,7 @@ name: Bump consumers
 # A release older than the newest vX.Y.Z tag fails each repo and changes nothing, so a rerun or a slow older run cannot
 # move a repo (or its open bump PR) back; a manual run with `allow-older` does it on purpose.
 # Each PR is merged once all of its workflow runs pass (bump-repos.yml's auto-merge); a PR with a failing run stays open and fails
-# that repo's matrix job. Floating tags (v1) are ignored; only full 40-character SHA pins are rewritten.
+# that repo's matrix job, after 20 minutes of waiting for the consumer's own retry to re-run it. Floating tags (v1) are ignored; only full 40-character SHA pins are rewritten.
 #
 # The repos come from repos.json in the private AardeYamz/dev-repos (every repo except this one).
 # Tokens come from the token broker (variable BROKER_URL; grants `consumers-list` and `bump-consumers`): one hour, one repo
@@ -162,6 +162,7 @@ jobs:
           BRANCH: chore/workflows-bump
           METHOD: squash
           WAIT_MINUTES: 60
+          FAIL_GRACE_MINUTES: 20
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}/attempts/${{ github.run_attempt }}
         run: |
           case "$METHOD" in squash|merge|rebase) ;; *) echo "::error::merge-method must be squash, merge or rebase"; exit 1 ;; esac
@@ -207,6 +208,8 @@ jobs:
           }
           deadline=$(( SECONDS + 60 * (WAIT_MINUTES > 120 ? 120 : WAIT_MINUTES) ))
           green_sha=''
+          fail_sha=''
+          fail_since=0
           pause=30
           while [ "$SECONDS" -lt "$deadline" ]; do
             sleep "$pause"
@@ -226,10 +229,21 @@ jobs:
                 green_sha=''
                 continue
               fi
-              echo "::error::$REPO#$PR: a workflow run failed; leaving the PR open for review."
+              # The consumer's own retry (retry-failed) re-runs a failed run, and a re-run replaces the failed one in
+              # ci_state. Give it FAIL_GRACE_MINUTES from the first sighting of this failure before giving up.
+              [ "$fail_sha" = "$sha" ] || { fail_sha=$sha; fail_since=$SECONDS; }
+              if [ $(( SECONDS - fail_since )) -lt $(( 60 * FAIL_GRACE_MINUTES )) ] && [ "$SECONDS" -lt "$deadline" ]; then
+                echo "::warning::$REPO#$PR: a run failed on $sha; waiting up to $FAIL_GRACE_MINUTES minutes for a retry."
+                echo "${ci#*$'\n'}"
+                green_sha=''
+                pause=60
+                continue
+              fi
+              echo "::error::$REPO#$PR: a workflow run failed and was not retried; leaving the PR open for review."
               echo "${ci#*$'\n'}"
               exit 1
             fi
+            fail_sha=''
             # Green: at least one run, all finished well, the same head commit on two polls in a row.
             if [ "$verdict" = pass ]; then
               if [ "$green_sha" = "$sha" ]; then
