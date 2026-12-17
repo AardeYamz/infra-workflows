@@ -1,0 +1,11 @@
+name: workflow_run names
+description: >-
+  Fails when an `on.workflow_run.workflows` entry in .github/workflows matches no workflow's `name:` in the repo. GitHub
+  ignores such an entry without a word, so renaming a workflow silently stops whatever waited for it. Run after a checkout.
+
+runs:
+  using: composite
+  steps:
+    - name: Check the workflow_run names
+      shell: bash
+      run: python3 "$GITHUB_ACTION_PATH/check.py" .github/workflows
