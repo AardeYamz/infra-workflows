@@ -4,7 +4,7 @@ name: D2 render
 # from the broker, grant d2-render), so the push starts the PR's checks. Runs from main's copy of this file after CI is requested.
 on: # zizmor: ignore[dangerous-triggers]
   workflow_run:
-    workflows: [CI]
+    workflows: [Self-test] # this repo's PR workflow; ci.yml (`CI`) is workflow_call only and never starts a run here
     types: [requested]
 
 concurrency:
