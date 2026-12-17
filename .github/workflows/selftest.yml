@@ -6,6 +6,8 @@ name: Self-test
 #   - diagrams, zizmor, actionlint, codeql, dependency-review: calls the read-only templates at this commit, the way a caller would
 #   - branch-limit (pull requests): this repo's own branch limit, the required check `branch-limit / Branch limit`, which
 #     comments on the PR as github-actions[bot] when over the limit
+# A pull request that changes only docs skips `linters` and `ci` (the `changes` job). The other jobs still run: they are
+# required checks on reusable workflows, and skipping the call would leave the check name unreported.
 # dependabot-auto-merge and dispatch-after-merge merge and start deploys, so only their callers run them for real; their
 # logic runs against a stand-in `gh` in tests/ (the linters job). sync-prs pushes and has no such test.
 on:
@@ -24,7 +26,38 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # Is this pull request docs only? Markdown (outside the linters' and tests' folders), docs/, LICENSE and .gitignore.
+  changes:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    permissions:
+      pull-requests: read
+    outputs:
+      code: ${{ steps.diff.outputs.code }}
+    steps:
+      - id: diff
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          # A rename counts under both names.
+          files=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/files" --jq '.[] | .filename, .previous_filename // empty')
+          code=false
+          while IFS= read -r f; do
+            case "$f" in
+              tests/*|mermaid-lint/*|d2-lint/*) code=true ;;
+              *.md|docs/*|LICENSE|.gitignore) ;;
+              *) code=true ;;
+            esac
+          done <<< "$files"
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+
+  # `!cancelled() && ... != 'false'`: a push (no `changes` job) or a failed lookup runs the job.
   linters:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
     runs-on: ubuntu-26.04
     timeout-minutes: 15
     steps:
@@ -92,6 +125,8 @@ jobs:
   # Those two repeat the jobs above on purpose: it is the only run of ci.yml's inputs and gate with them on. Its
   # branch-limit job (ci / branch-limit / Branch limit) is the one the caller's ci job grants pull-requests: write for.
   ci:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
     permissions:
       contents: read
       pull-requests: write     # lists changed files, and branch-limit comments on the PR
