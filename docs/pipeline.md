@@ -94,6 +94,6 @@ The letters in the diagrams, as text (the same rows as [`pipeline-key.d2`](pipel
 - Build artifacts are named by commit and reused; no run rebuilds a commit another run built. The Cloudflare and Vercel sites serve `main` and every preview from one deployment, which replaces all assets, so previews are built once per commit and assembled by a single deploy instead of every run rebuilding `main` plus every open PR.
 - A private repo short of artifact quota can skip artifacts with `preview-deploy.yml`'s `pr-data-paths`: `main`'s build runs over each PR's data in the deploy job, so no PR code runs there. With `install`, the default branch's packages are installed once and linked into every build; they then run beside the deploy token, so keep to a locked `npm ci --ignore-scripts`. A cache hand-off was rejected: PR code can write the archive that the token-holding job would extract.
 - Path filtering happens inside the run (`changes`), so required checks still report on a docs-only PR.
-- `timeout-minutes` on every job; preview artifacts kept 14 days.
+- `timeout-minutes` on every job; preview artifacts kept 3 days by default (`retention-days`).
 - Write tokens only in jobs that run `main`'s copy of a file (`workflow_run`, `push`), never in a job that checks out PR code.
 - `runs-on: ${{ inputs.runs-on || vars.RUNNER || 'ubuntu-26.04' }}`, so private repos stay on the self-hosted runners.
