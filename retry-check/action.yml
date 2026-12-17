@@ -1,7 +1,7 @@
 name: Should this failed run be re-run?
 description: >-
   For a `workflow_run` event of a failed run: waits with exponential backoff, then decides whether to re-run its failed jobs
-  (output `rerun`). By default only when a failed job was lost with its runner (shutdown signal, lost communication); a real
+  (output `rerun`). By default only when a failed job was lost with its runner (shutdown signal, lost communication, not acquired); a real
   failure is left alone. Shared by retry-failed.yml and retry-broker.yml. Re-runs nothing itself.
 
 inputs:

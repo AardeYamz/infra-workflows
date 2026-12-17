@@ -621,10 +621,6 @@ class VercelDeployTest(StepTest):
             self.assertEqual((r.returncode, r.calls), (1, []), env)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class GitleaksRangeTest(StepTest):
     """ci.yml's gitleaks job scans only the commits a run adds, and the whole history when it cannot tell which."""
 
@@ -763,3 +759,23 @@ class OptInJobsTest(unittest.TestCase):
         self.assertIn("branch-limit: true", ci_call)
         self.assertRegex(ci_call, r"(?m)^      pull-requests: write\b", "the caller must grant what branch-limit asks for")
         self.assertRegex(ci_call, r"(?m)^      id-token: write\b", "the caller must grant what sync-prs asks for, even with it off")
+
+
+class BrokerMergeClaimTest(StepTest):
+    """automerge-broker.yml claims a merge (and so starts a deploy) only when an App did it."""
+
+    workflow = "automerge-broker.yml"
+
+    def test_only_an_apps_merge_is_claimed(self):
+        for by, claimed in (("app/aardeyamz-automation", ["merged=true"]), ("app/github-actions", ["merged=true"]),
+                            ("someone", []), ("", [])):
+            with self.subTest(by=by):
+                r = self.run_step("Merge", METHOD="squash", NUMBER="1", HEAD_SHA="abc", NAMES="x", UPDATE_TYPE="", SOURCE="broker",
+                                  CI_URL="u", RUN_URL="u", FAKE_MERGED_BY=by)
+                self.assertEqual(r.returncode, 0, r.stderr)
+                self.assertEqual(r.outputs, claimed)
+                self.assertEqual(bool(self.made(r, "pr", "comment")), bool(claimed))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -146,7 +146,13 @@ jobs:
         run: |
           case "$METHOD" in squash|merge|rebase) ;; *) echo "::error::merge-method must be squash, merge or rebase"; exit 1 ;; esac
           gh pr merge "$NUMBER" "--$METHOD" --match-head-commit "$HEAD_SHA"
-          echo "merged=true" >> "$GITHUB_OUTPUT"
+          # `gh pr merge` also succeeds on a PR that someone else has just merged: claim nothing then. An App merged it
+          # when this step did (the broker's, or GitHub Actions).
+          by=$(gh pr view "$NUMBER" --json mergedBy --jq '.mergedBy.login // ""')
+          case "$by" in
+            app/*) echo "merged=true" >> "$GITHUB_OUTPUT" ;;
+            *) echo "Not merged by this workflow (merged by '$by'): no comment."; exit 0 ;;
+          esac
           as=$([ "$SOURCE" = broker ] && echo "the AardeYamz automation App, so the push to main starts its workflows" || echo "GitHub Actions (no broker token)")
           # Names go in backticks, so that a scoped package such as `@scope/name` mentions nobody. Only a notice if it fails.
           gh pr comment "$NUMBER" --body "$(printf '%s\n' "✅ **Auto-merged** ($METHOD) by $as." "" \

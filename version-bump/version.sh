@@ -153,10 +153,17 @@ bump() {
 }
 
 tag() {
-  local commit version top
+  local commit version top since
   top=$(highest_tag)
+  # Everything since the newest tag, however many commits that is. With no tag yet, only the last 50, so that a repo's first
+  # release does not tag its whole history.
+  since=(--max-count=50 HEAD)
+  if [ "$top" != 0.0.0 ]; then
+    git fetch --quiet origin "refs/tags/v$top:refs/tags/v$top"
+    since=("v$top..HEAD")
+  fi
   # Oldest first, along the default branch itself: each commit that raised the version past every tag gets one.
-  for commit in $(git log --first-parent --max-count=50 --format=%H HEAD -- "$MANIFEST" | tac); do
+  for commit in $(git log --first-parent --format=%H "${since[@]}" -- "$MANIFEST" | tac); do
     version=$(version_at "$commit")
     higher "$version" "$top" || continue
     git tag -a "v$version" "$commit" -m "v$version: $(git log -1 --format=%s "$commit")"

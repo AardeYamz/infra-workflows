@@ -199,6 +199,16 @@ class VersionRule:
         self.assertEqual(self.git("rev-parse", "v0.14.0^{}"), self.git("rev-parse", "HEAD"))
         self.assertIn("refs/tags/v0.14.0", self.git("ls-remote", "--tags", "origin"))
 
+    def test_tags_a_raise_older_than_the_last_50_manifest_commits(self):
+        self.land(self.files("0.13.0"))
+        first = self.git("rev-parse", "HEAD")
+        manifest = self.files("0.13.0")[self.manifest_file]
+        for n in range(51):
+            self.land({self.manifest_file: manifest + "\n" * (n + 1)})
+        r = self.run_script("tag")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self.git("rev-parse", "v0.13.0^{}"), first)
+
     def test_a_repo_without_a_lock_file(self):
         self.git("rm", "-q", self.lock_file)
         self.git("commit", "-qm", "no lock")
