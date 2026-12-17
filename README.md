@@ -57,6 +57,7 @@ version-bump-npm/   same, for package.json and package-lock.json
 version-bump-python/ same, for pyproject.toml and uv.lock
 d2-install/        composite action: installs the pinned d2 (checked by SHA-256) into $RUNNER_TEMP/d2/bin
 d2-check/          composite action: fails when a committed .svg differs from a fresh render (ci.yml `d2-check`)
+workflow-run-names/ composite action: fails when a workflow_run list names no workflow (ci.yml `workflow-lint`)
 d2-render/         composite action: needs `d2-install` first; re-renders PRs' changed .d2 files to .svg and commits them (d2-render-broker.yml)
 broker-token/       composite action: an App token from a token broker, else the fallback token
 pr-sync/            composite action: repos.py sync-prs for the calling repo, with a given token
@@ -107,7 +108,7 @@ Every one also takes `runs-on` (default: the caller's `vars.RUNNER`, else `ubunt
 | [`version-bump-broker.yml`](.github/workflows/version-bump-broker.yml) | `broker-url`, `language` (required: `cargo`, `npm`, `python`), `manifest`, `lock`, `code-paths` (`^src/`) | `contents: write`, `pull-requests: read`, `id-token: write` | Called from a `workflow_run` caller: tags the default branch's new version `vX.Y.Z`, then commits the next minor version on each open PR that changes code or dependencies (Dependabot's included), merging the default branch into a stale one, as the App with a broker token (grant `version-bump`). Without a token it only tags. Pair it with the language's action ([`cargo`](version-bump-cargo/action.yml), [`npm`](version-bump-npm/action.yml), [`python`](version-bump-python/action.yml)) in `check` mode in the required CI job, which fails a PR whose bump is missing |
 | [`d2-render-broker.yml`](.github/workflows/d2-render-broker.yml) | `broker-url`, `layout`, `pad` | `contents: read`, `pull-requests: read`, `id-token: write` | Called from a `workflow_run` caller on CI's `requested`: on each open PR that changes a `.d2` file, renders it with the pinned native d2 and commits the changed `.svg` beside it to the PR branch, as the App with a broker token (grant `d2-render`). A name starting with `_` is an include and gets no picture. Without a token it renders nothing |
 | [`dispatch-after-merge.yml`](.github/workflows/dispatch-after-merge.yml) | `workflows` (required) | `contents: read`, `actions: write` | Runs workflows on the default branch with `workflow_dispatch`, for a deploy after an auto-merge (which starts no `push` runs). The caller job `needs:` the auto-merge job and checks its `merged` output |
-| [`preview-build.yml`](.github/workflows/preview-build.yml) | `build`, `output`, `deploy-workflow`, `dispatch` (default true), `install`, `node-version`, `python-version` | Builds each open same-repo PR once per commit into an artifact `pr-<n>-<sha>` (no secrets), then dispatches the caller's deploy. A push builds one PR, not every open PR. Dependabot PRs are built by their own run (the caller's `permissions:` block gives it a write token) |
+| [`preview-build.yml`](.github/workflows/preview-build.yml) | `build`, `output`, `deploy-workflow`, `dispatch` (default true), `install`, `node-version`, `python-version`, `retention-days` (default 3) | Builds each open same-repo PR once per commit into an artifact `pr-<n>-<sha>` (no secrets), then dispatches the caller's deploy. A push builds one PR, not every open PR. Dependabot PRs are built by their own run (the caller's `permissions:` block gives it a write token) |
 | [`preview-dispatch-broker.yml`](.github/workflows/preview-dispatch-broker.yml) | `deploy-workflow`, `broker-url` | `contents: read`, `actions: write`, `id-token: write` | Starts the deploy for `preview-build.yml` with `dispatch: false` (output `ready`), with a broker token as above. Live on v3.yannislam.org; the other preview and retry callers are moving to it ([infra-token-broker#1](https://github.com/AardeYamz/infra-token-broker/issues/1)). Each caller also needs the repo variable `BROKER_URL` and its repo in the broker's policy |
 | [`preview-deploy.yml`](.github/workflows/preview-deploy.yml) | `build-workflow` or `pr-data-paths` (builds each PR's data with `main`'s code in the deploy job, storing no artifacts; the build sees `PREVIEW_PR`), `provider` (`cloudflare`, `vercel`) or `deploy-command`, `access-gated`, `keep-routes`, `vercel-org-id`, `vercel-project-id`, `preview-url`, `pr-path`, `main-build`, `main-output`, `main-dest`, `index-path`, `index-title`, `index-pr-path`, `stage-command` | Stages the newest build of every open PR (plus the default branch, optionally, built in a separate job without secrets), deploys with `deploy-token` / `deploy-account-id` secrets through [`deploy-cloudflare`](deploy-cloudflare/action.yml) (with `access-gated`, it first installs the Access-gated Worker package from [infra-cf-worker](https://github.com/AardeYamz/infra-cf-worker), so the caller's Worker imports `@aardeyamz/infra-cf-worker`), [`deploy-vercel`](deploy-vercel/action.yml) or the caller's command, with `index-path`, writes a page listing them ([`preview-index`](preview-index/action.yml)), and comments each PR's preview link. Single-lane: a burst of builds ends in one or two deploys |
 
@@ -125,11 +126,21 @@ jobs:
 |---|---|---|
 | [`selftest.yml`](.github/workflows/selftest.yml) | PR, push to `main`, manual | Linters from source and their fixtures, then `diagram-lint`, `zizmor`, `codeql` and `dependency-review` called locally (`./`); these are the required checks |
 | [`release.yml`](.github/workflows/release.yml) | Push to `main`, manual | Tags and releases the next version, moves `v1`, dispatches Bump consumers |
-| [`bump-consumers.yml`](.github/workflows/bump-consumers.yml) | Dispatched by Release, manual | Repin PR in each consumer repo |
+| [`bump-consumers.yml`](.github/workflows/bump-consumers.yml) | Dispatched by Release, manual | Repin PR in each consumer repo; live table in the issue "Bump consumers status" |
 | [`sync-clock.yml`](.github/workflows/sync-clock.yml) | Starts its own next run; schedule as a restart; manual | Every hour starts infra-sites' PR sync and its retry of lost runs with an App token, then waits in the `hourly` environment (a wait timer, no runner) |
 | [`scorecard.yml`](.github/workflows/scorecard.yml) | Weekly, push to `main`, branch protection changes, manual | OpenSSF Scorecard (repo-only; Scorecard won't publish from a reusable workflow) |
 
 The [`release-tags` ruleset](.github/rulesets/release-tags.json) stops a `vX.Y.Z` tag being moved or deleted. The [default-branch ruleset](.github/rulesets/default-branch-protection.json) blocks deletion and force-push on `main`, requires PRs with resolved threads, the Self-test checks and a code scanning gate; admins bypass through a PR only. Apply it with `gh api repos/AardeYamz/infra-workflows/rulesets --method POST --input .github/rulesets/default-branch-protection.json` (`/rulesets/<id> --method PUT` to update). Secret scanning and push protection are on.
+
+## Testing workflows locally
+
+`act -l` over the whole repo stops with `Unknown Property queue`: act does not know `concurrency: queue`, which `release.yml` needs ([nektos/act#6096](https://github.com/nektos/act/pull/6096), still open as of act 0.2.99). Until it does, list and run one file at a time:
+
+```bash
+for f in .github/workflows/*.yml; do grep -q 'queue: max' "$f" || act -l -W "$f"; done
+```
+
+`release.yml` cannot be parsed by act at all; `actionlint` covers it.
 
 ## Diagram linters
 

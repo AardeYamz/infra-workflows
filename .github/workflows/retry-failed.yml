@@ -5,7 +5,7 @@ name: Retry failed runs
 # workflows to retry. Cancelled and timed-out runs are not retried (a newer run usually superseded a cancelled one).
 #
 # By default (only-infra) a run is re-run only when one of its failed jobs was lost with its runner: the runner got a
-# shutdown signal (Docker restarted, the host rebooted) or lost contact with GitHub. A real failure, such as a broken test,
+# shutdown signal (Docker restarted, the host rebooted), lost contact with GitHub, or was never acquired by a runner. A real failure, such as a broken test,
 # is left alone, so it reports at once instead of after every attempt. With only-infra: false every failure is re-run.
 #
 # The wait before a re-run doubles with each attempt (30 s, 60 s, 120 s, ... up to max-delay-seconds), so a longer outage gets
@@ -43,7 +43,7 @@ on:
         type: number
         default: 600
       only-infra:
-        description: Re-run only when a failed job was lost with its runner (shutdown signal, lost communication). False re-runs every failure.
+        description: Re-run only when a failed job was lost with its runner (shutdown signal, lost communication, not acquired). False re-runs every failure.
         type: boolean
         default: true
       rerun:
