@@ -99,7 +99,7 @@ on:
         type: boolean
         default: false
       workflow-lint:
-        description: Lint workflow files with actionlint.
+        description: Lint workflow files with actionlint, and check that each workflow_run name matches a workflow.
         type: boolean
         default: true
       zizmor:
@@ -303,6 +303,10 @@ jobs:
         with:
           advanced-security: ${{ (inputs.zizmor-advanced-security && github.event.repository.visibility == 'public') }}
           annotations: ${{ !(inputs.zizmor-advanced-security && github.event.repository.visibility == 'public') }}
+      # A renamed workflow drops out of a workflow_run list without any error from GitHub.
+      - name: workflow_run names
+        if: ${{ !cancelled() && inputs.workflow-lint }}
+        uses: $/workflow-run-names
 
       # `$/` is this repo at the commit of this file, not the caller's checkout, so a change to mermaid-lint/ or
       # d2-lint/ takes effect here without a SHA bump.
