@@ -368,14 +368,14 @@ jobs:
           fi
           mkdir -p site
           if test -n "$MAIN_OUTPUT"; then
-            mkdir -p "site/$MAIN_DEST"; cp -r "$RUNNER_TEMP/main/." "site/$MAIN_DEST/"   # built by the main job
+            mkdir -p "site/$MAIN_DEST"; cp -R "$RUNNER_TEMP/main/." "site/$MAIN_DEST/"   # built by the main job
           fi
           while read -r n sha id; do
             dir="site/${PR_PATH//\{n\}/$n}"
             gh api "repos/$GH_REPO/actions/artifacts/$id/zip" > "$RUNNER_TEMP/pr.zip"
             # A symlink in a PR's build could point the deploy at files outside site/ (such as /proc/self/environ, which
             # holds the deploy token once the deploy runs), so an artifact holding one is refused.
-            if zipinfo "$RUNNER_TEMP/pr.zip" | grep -q '^l'; then
+            if grep -q '^l' <<< "$(zipinfo "$RUNNER_TEMP/pr.zip")"; then
               echo "::error::Artifact $id for PR #$n contains a symlink; not staged."
               continue
             fi
@@ -417,14 +417,14 @@ jobs:
             if test -d node_modules; then ln -s "$PWD/node_modules" "$work/node_modules"; fi   # the default branch's packages
           }
           fresh; build
-          mkdir -p "site/$MAIN_DEST"; cp -r "$work/$MAIN_OUTPUT/." "site/$MAIN_DEST/"
+          mkdir -p "site/$MAIN_DEST"; cp -R "$work/$MAIN_OUTPUT/." "site/$MAIN_DEST/"
           while read -r n sha; do
             test -n "$n" || continue
             if ! git cat-file -e "$sha^{commit}" 2>/dev/null; then
               echo "PR #$n @ ${sha:0:7}: pushed after the checkout; the next deploy builds it"; continue
             fi
             # A symlink in the data could make the build read, and publish, any file on the runner.
-            if git ls-tree -r "$sha" -- "${paths[@]}" | grep -q '^120000'; then
+            if grep -q '^120000' <<< "$(git ls-tree -r "$sha" -- "${paths[@]}")"; then
               echo "::error::PR #$n has a symlink in $DATA; not staged."; continue
             fi
             fresh
@@ -435,7 +435,7 @@ jobs:
             done
             dir="site/${PR_PATH//\{n\}/$n}"
             rm -rf -- "$dir"; mkdir -p "$dir"
-            if build "$n" && cp -r "$work/$MAIN_OUTPUT/." "$dir/" && test -f "$dir/index.html"; then
+            if build "$n" && cp -R "$work/$MAIN_OUTPUT/." "$dir/" && test -f "$dir/index.html"; then
               echo "$n ${sha:0:7}" >> "$RUNNER_TEMP/live.txt"
             else
               rm -rf -- "$dir"; echo "$n ${sha:0:7} $RUN_URL" >> "$RUNNER_TEMP/skipped.txt"
