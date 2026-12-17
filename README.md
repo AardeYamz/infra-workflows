@@ -132,6 +132,16 @@ jobs:
 
 The [`release-tags` ruleset](.github/rulesets/release-tags.json) stops a `vX.Y.Z` tag being moved or deleted. The [default-branch ruleset](.github/rulesets/default-branch-protection.json) blocks deletion and force-push on `main`, requires PRs with resolved threads, the Self-test checks and a code scanning gate; admins bypass through a PR only. Apply it with `gh api repos/AardeYamz/infra-workflows/rulesets --method POST --input .github/rulesets/default-branch-protection.json` (`/rulesets/<id> --method PUT` to update). Secret scanning and push protection are on.
 
+## Testing workflows locally
+
+`act -l` over the whole repo stops with `Unknown Property queue`: act does not know `concurrency: queue`, which `release.yml` needs ([nektos/act#6096](https://github.com/nektos/act/pull/6096), still open as of act 0.2.99). Until it does, list and run one file at a time:
+
+```bash
+for f in .github/workflows/*.yml; do grep -q 'queue: max' "$f" || act -l -W "$f"; done
+```
+
+`release.yml` cannot be parsed by act at all; `actionlint` covers it.
+
 ## Diagram linters
 
 Also usable directly: `uses: AardeYamz/infra-workflows/mermaid-lint@<sha>` (or `d2-lint`), after `actions/checkout`. `mermaid-lint` parses every mermaid block in tracked `*.md` files (jsdom supplies the DOM); `d2-lint` compiles every tracked `*.d2` file and d2 block with D2.js, the WASM build of d2, layout included, with `@import`s between tracked files resolved. Each prints `file:line: message`, adds `::error` annotations and exits 1 on any failure. Locally, from the repo you edited, with this one cloned next to it:
