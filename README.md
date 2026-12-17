@@ -57,6 +57,7 @@ version-bump-npm/   same, for package.json and package-lock.json
 version-bump-python/ same, for pyproject.toml and uv.lock
 d2-install/        composite action: installs the pinned d2 (checked by SHA-256) into $RUNNER_TEMP/d2/bin
 d2-check/          composite action: fails when a committed .svg differs from a fresh render (ci.yml `d2-check`)
+workflow-run-names/ composite action: fails when a workflow_run list names no workflow (ci.yml `workflow-lint`)
 d2-render/         composite action: needs `d2-install` first; re-renders PRs' changed .d2 files to .svg and commits them (d2-render-broker.yml)
 broker-token/       composite action: an App token from a token broker, else the fallback token
 pr-sync/            composite action: repos.py sync-prs for the calling repo, with a given token
