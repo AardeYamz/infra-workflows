@@ -67,6 +67,12 @@ on:
         description: Python version to set up. Empty skips Python.
         type: string
         default: ''
+      retention-days:
+        description: >-
+          Days a PR's build is kept. A longer time means fewer rebuilds and more artifact storage, which counts against one
+          account-wide quota.
+        type: number
+        default: 3
       timeout-minutes:
         description: Timeout of each build job.
         type: number
@@ -177,7 +183,7 @@ jobs:
           name: pr-${{ matrix.pr.n }}-${{ matrix.pr.sha }}
           path: ${{ inputs.output }}
           if-no-files-found: error
-          retention-days: 14
+          retention-days: ${{ inputs.retention-days }}
 
   # Starts the deploy once this run's builds are done, including when some failed (those PRs get a "no preview" note) and
   # when nothing needed building (a closed PR drops out). Runs no PR code. Fork runs have a read-only token and cannot
