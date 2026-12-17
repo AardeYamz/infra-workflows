@@ -26,8 +26,10 @@ case "$1 $2" in
   "pr view")  # FAKE_HEADS: one answer per call, the last one repeated
     if [ -n "${FAKE_HEADS:-}" ]; then
       [ -f "$RUNNER_TEMP/heads" ] || printf '%s\n' "$FAKE_HEADS" > "$RUNNER_TEMP/heads"
-      head -n1 "$RUNNER_TEMP/heads"
+      line=$(head -n1 "$RUNNER_TEMP/heads")
+      # Drop the answer before printing it: a caller reading through <(...) goes on as soon as the line arrives.
       [ "$(wc -l < "$RUNNER_TEMP/heads")" -le 1 ] || sed -i 1d "$RUNNER_TEMP/heads"
+      echo "$line"
     else echo "$FAKE_MERGED_BY"; fi ;;
   "pr checks") echo "$FAKE_CHECKS" ;;
   "pr comment") exit "${FAKE_COMMENT_EXIT:-0}" ;;
