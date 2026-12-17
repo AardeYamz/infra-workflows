@@ -97,8 +97,10 @@ jobs:
           short=${HEAD_SHA:0:7}
           tries=$(( (WAIT_MINUTES > 60 ? 60 : WAIT_MINUTES) * 4 ))
           for _ in $(seq 1 "$tries"); do
-            if gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/comments" \
-                --jq ".[] | select(.body | startswith(\"<!-- pr-previews -->\") and contains(\"\`$short\`\")) | .id" | grep -q .; then
+            # No pipe into grep -q: under pipefail that races. A failed call counts as not found.
+            if ids=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/comments" \
+                --jq ".[] | select(.body | startswith(\"<!-- pr-previews -->\") and contains(\"\`$short\`\")) | .id") \
+                && grep -q . <<< "$ids"; then
               echo "Preview step finished for $short."
               exit 0
             fi
