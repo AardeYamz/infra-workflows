@@ -123,7 +123,7 @@ jobs:
               git merge --abort 2>/dev/null || git reset -q --hard "$tip"
               echo "::warning title=Merge conflict::PR #$n ($branch) conflicts with $BASE; not updated. Resolve it by hand."
               marker="<!-- sync-prs:$base_sha -->"
-              if ! gh pr view "$n" --json comments --jq '.comments[].body' | grep -qF "$marker"; then
+              if ! { comments=$(gh pr view "$n" --json comments --jq '.comments[].body') && grep -qF "$marker" <<< "$comments"; }; then
                 gh pr comment "$n" --body "$marker
           **Could not merge \`$BASE\` into this branch:** it conflicts with \`$BASE\` (\`$base_sha\`). Merge \`$BASE\` in locally and resolve the conflicts." </dev/null \
                   || echo "::warning::could not comment on PR #$n"
