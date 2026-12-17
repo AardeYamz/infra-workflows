@@ -57,6 +57,7 @@ version-bump-npm/   same, for package.json and package-lock.json
 version-bump-python/ same, for pyproject.toml and uv.lock
 d2-install/        composite action: installs the pinned d2 (checked by SHA-256) into $RUNNER_TEMP/d2/bin
 d2-check/          composite action: fails when a committed .svg differs from a fresh render (ci.yml `d2-check`)
+workflow-run-names/ composite action: fails when a workflow_run list names no workflow (ci.yml `workflow-lint`)
 d2-render/         composite action: needs `d2-install` first; re-renders PRs' changed .d2 files to .svg and commits them (d2-render-broker.yml)
 broker-token/       composite action: an App token from a token broker, else the fallback token
 pr-sync/            composite action: repos.py sync-prs for the calling repo, with a given token
@@ -130,6 +131,16 @@ jobs:
 | [`scorecard.yml`](.github/workflows/scorecard.yml) | Weekly, push to `main`, branch protection changes, manual | OpenSSF Scorecard (repo-only; Scorecard won't publish from a reusable workflow) |
 
 The [`release-tags` ruleset](.github/rulesets/release-tags.json) stops a `vX.Y.Z` tag being moved or deleted. The [default-branch ruleset](.github/rulesets/default-branch-protection.json) blocks deletion and force-push on `main`, requires PRs with resolved threads, the Self-test checks and a code scanning gate; admins bypass through a PR only. Apply it with `gh api repos/AardeYamz/infra-workflows/rulesets --method POST --input .github/rulesets/default-branch-protection.json` (`/rulesets/<id> --method PUT` to update). Secret scanning and push protection are on.
+
+## Testing workflows locally
+
+`act -l` over the whole repo stops with `Unknown Property queue`: act does not know `concurrency: queue`, which `release.yml` needs ([nektos/act#6096](https://github.com/nektos/act/pull/6096), still open as of act 0.2.99). Until it does, list and run one file at a time:
+
+```bash
+for f in .github/workflows/*.yml; do grep -q 'queue: max' "$f" || act -l -W "$f"; done
+```
+
+`release.yml` cannot be parsed by act at all; `actionlint` covers it.
 
 ## Diagram linters
 
