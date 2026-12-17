@@ -6,7 +6,7 @@ name: Bump consumers
 # A release older than the newest vX.Y.Z tag fails each repo and changes nothing, so a rerun or a slow older run cannot
 # move a repo (or its open bump PR) back; a manual run with `allow-older` does it on purpose.
 # Each PR is merged once all of its workflow runs pass (bump-repos.yml's auto-merge); a PR with a failing run stays open and fails
-# that repo's matrix job. Floating tags (v1) are ignored; only full 40-character SHA pins are rewritten.
+# that repo's matrix job, once a failed run has used all its retry attempts (a run with attempts left is waited on). Floating tags (v1) are ignored; only full 40-character SHA pins are rewritten.
 #
 # The repos come from repos.json in the private AardeYamz/dev-repos (every repo except this one).
 # Tokens come from the token broker (variable BROKER_URL; grants `consumers-list` and `bump-consumers`): one hour, one repo
@@ -164,6 +164,7 @@ jobs:
           BRANCH: chore/workflows-bump
           METHOD: squash
           WAIT_MINUTES: 60
+          MAX_ATTEMPTS: 3  # the consumers' retry-failed max-attempts
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}/attempts/${{ github.run_attempt }}
         run: |
           case "$METHOD" in squash|merge|rebase) ;; *) echo "::error::merge-method must be squash, merge or rebase"; exit 1 ;; esac
@@ -181,7 +182,7 @@ jobs:
             gh api "repos/$REPO/actions/runs?head_sha=$1&per_page=100" --jq "
               [.workflow_runs | group_by([.workflow_id, .event])[] | max_by(.run_number)]
               | [.[] | select(.conclusion | IN($bad))] as \$failed
-              | if (\$failed | length) > 0 then \"fail\", (\$failed[] | \"  \\(.name): \\(.conclusion)\")
+              | if (\$failed | length) > 0 then (if any(\$failed[]; .run_attempt < $MAX_ATTEMPTS) then \"retry\" else \"fail\" end), (\$failed[] | \"  \\(.name): \\(.conclusion) (attempt \\(.run_attempt))\")
                 elif all(.[]; .conclusion | IN(\"success\", \"neutral\", \"skipped\")) and any(.[]; .conclusion == \"success\") then \"pass\", (.[] | \"- [\(.name)](\(.html_url)) (\(.event)): \(.conclusion)\")
                 else \"pending\" end"
           }
@@ -219,6 +220,15 @@ jobs:
             [ "$pr_state" = open ] || { echo "PR is $pr_state; nothing to merge."; exit 0; }
             ci=$(ci_state "$sha" 2>"$RUNNER_TEMP/api.err") || { api_error; continue; }
             verdict=${ci%%$'\n'*}
+            if [ "$verdict" = retry ]; then
+              # A failed run with attempts left may still be re-run by the consumer's retry-failed, and the re-run replaces
+              # it in ci_state. Keep waiting; the overall deadline bounds this.
+              echo "::warning::$REPO#$PR: a run failed on $sha but has attempts left; waiting for the re-run."
+              echo "${ci#*$'\n'}"
+              green_sha=''
+              pause=60
+              continue
+            fi
             if [ "$verdict" = fail ]; then
               # A push to the PR (such as main merged in) cancels the runs on the old head (the callers' concurrency
               # groups). Log what did not pass on that commit and wait for the new commit's runs instead of giving up.
@@ -229,7 +239,7 @@ jobs:
                 green_sha=''
                 continue
               fi
-              echo "::error::$REPO#$PR: a workflow run failed; leaving the PR open for review."
+              echo "::error::$REPO#$PR: a workflow run failed and was not retried; leaving the PR open for review."
               echo "${ci#*$'\n'}"
               exit 1
             fi
