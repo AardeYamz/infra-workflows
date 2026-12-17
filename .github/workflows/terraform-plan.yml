@@ -190,6 +190,12 @@ jobs:
   tofu:
     name: OpenTofu
     if: github.event_name == 'pull_request'
+    # The group the apply, mirror, failback and drift jobs take: this plan reads the copy of the state, so it waits while one
+    # of them writes it. queue: max, so that a plan joining the queue never cancels a pending apply.
+    concurrency:
+      group: tofu-state-${{ inputs.directory }}
+      cancel-in-progress: false
+      queue: max
     runs-on: ${{ inputs.runs-on || vars.RUNNER || 'ubuntu-26.04' }}
     permissions:
       contents: read
