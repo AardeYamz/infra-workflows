@@ -34,6 +34,7 @@ runs:
         FAIL: ${{ inputs.fail }}
       run: |
         set -euo pipefail
+        [[ $MAX =~ ^[0-9]+$ ]] || { echo "::error::max-branches must be a whole number, not '$MAX'."; exit 1; }
         names=$(gh api --paginate "repos/$GITHUB_REPOSITORY/branches?per_page=100" --jq '.[].name')
         # The PR's own branch is not counted: it goes when the PR merges, and counting it would block every new PR (a bot's
         # bump PR included) in a repo at the limit. Only a branch of this repo, never the default branch.
@@ -47,7 +48,7 @@ runs:
         mine=''
         [ -z "$own" ] || mine=", not counting this PR's branch"
         count=$(grep -c . <<<"$names" || true)
-        over=$(( count - MAX ))
+        over=$(( count - 10#$MAX ))
         marker='<!-- branch-limit -->'
         [ "$COMMENT" = true ] && [ -n "$PR_NUMBER" ] || COMMENT=false
         seen=''

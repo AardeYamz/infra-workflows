@@ -6,6 +6,7 @@ on: # zizmor: ignore[dangerous-triggers]
   workflow_run:
     workflows: [Self-test] # this repo's PR workflow; ci.yml (`CI`) is workflow_call only and never starts a run here
     types: [requested]
+    branches-ignore: [main] # no PR to render; a skipped run would still cancel a pending one
 
 concurrency:
   group: d2-render
