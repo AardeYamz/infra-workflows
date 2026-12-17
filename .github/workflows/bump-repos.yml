@@ -242,7 +242,7 @@ jobs:
               if [ "$green_sha" = "$sha" ]; then
                 comment_passed "$sha" "${ci#*$'\n'}" || echo "::warning::$REPO#$PR: could not comment before merging."
                 merge_pr "$sha"
-                echo "Merged $REPO#$PR at $sha" >> "$GITHUB_STEP_SUMMARY"
+                echo "Merged [$REPO#$PR]($GITHUB_SERVER_URL/$REPO/pull/$PR) at $sha" >> "$GITHUB_STEP_SUMMARY"
                 exit 0
               fi
               green_sha=$sha  # confirm shortly
