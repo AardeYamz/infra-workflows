@@ -205,7 +205,7 @@ jobs:
           }
           merge_pr() {  # $1 = head sha
             gh pr merge "$PR" -R "$REPO" "--$METHOD" --match-head-commit "$1" --delete-branch 2>/dev/null && return
-            gh api -X PUT "repos/$REPO/pulls/$PR/merge" -f merge_method="$METHOD" -f sha="$1" --silent
+            gh api -X PUT "repos/$REPO/pulls/$PR/merge" -f merge_method="$METHOD" -f sha="$1" --silent || return
             gh api -X DELETE "repos/$REPO/git/refs/heads/$BRANCH" --silent || true
           }
           deadline=$(( SECONDS + 60 * (WAIT_MINUTES > 120 ? 120 : WAIT_MINUTES) ))
@@ -247,8 +247,20 @@ jobs:
             if [ "$verdict" = pass ]; then
               if [ "$green_sha" = "$sha" ]; then
                 comment_passed "$sha" "${ci#*$'\n'}" || echo "::warning::$REPO#$PR: could not comment before merging."
-                merge_pr "$sha"
-                exit 0
+                if merge_pr "$sha" > "$RUNNER_TEMP/merge.log" 2>&1; then
+                  exit 0
+                fi
+                cat "$RUNNER_TEMP/merge.log"
+                # A required check can be missing from the head commit's runs for a moment (not created yet, still
+                # queued, CodeQL results not in). GitHub then refuses the merge: wait and try again until the deadline.
+                if ! grep -qE 'Required status check .* is (expected|queued|in progress|pending)|is waiting for results' "$RUNNER_TEMP/merge.log"; then
+                  echo "::error::$REPO#$PR: the merge was refused; leaving the PR open."
+                  exit 1
+                fi
+                echo "::warning::$REPO#$PR: required checks have not reported on $sha yet; trying again."
+                green_sha=''
+                pause=60
+                continue
               fi
               green_sha=$sha  # confirm shortly
               pause=15
