@@ -32,7 +32,11 @@ case "$1 $2" in
   "pr checks") echo "$FAKE_CHECKS" ;;
   "pr comment") exit "${FAKE_COMMENT_EXIT:-0}" ;;
   "api --paginate") printf '%s' "$FAKE_COMMENT_IDS"; exit "${FAKE_LIST_EXIT:-0}" ;;
-  "api -X") exit "${FAKE_PATCH_EXIT:-0}" ;;
+  "api -X")  # FAKE_REFUSAL: the first merge is refused with this message
+    if [ "$3" = PUT ] && [ -n "${FAKE_REFUSAL:-}" ] && [ ! -f "$RUNNER_TEMP/refused" ]; then
+      touch "$RUNNER_TEMP/refused"; echo "gh: $FAKE_REFUSAL" >&2; exit 1
+    fi
+    exit "${FAKE_PATCH_EXIT:-0}" ;;
   "api repos/"*"/comments") exit "${FAKE_COMMENT_EXIT:-0}" ;;
   "api repos/"*"/actions/runs?"*)  # FAKE_RUNS_BY_SHA: {"<sha>": {"workflow_runs": [...]}}
     if [ -n "${FAKE_RUNS_BY_SHA:-}" ]; then
@@ -289,6 +293,20 @@ class BumpMergeTest(StepTest):
                 r, _, merges = self.merge("success", **fake)
                 self.assertEqual((r.returncode, len(merges)), (0, 1), r.stderr)
                 self.assertIn("::warning::", r.stdout)
+
+    def puts(self, r):
+        return self.made(r, "api", "-X", "PUT")
+
+    def test_a_merge_refused_for_a_check_not_reported_yet_is_retried(self):
+        r, _, _ = self.merge("success", FAKE_MERGE_EXIT="1",
+                             FAKE_REFUSAL='Required status check "ci / gate" is expected. (HTTP 405)')
+        self.assertEqual((r.returncode, len(self.puts(r))), (0, 2), r.stderr + r.stdout)
+        self.assertIn("have not reported", r.stdout)
+
+    def test_a_merge_refused_for_another_reason_fails(self):
+        r, _, _ = self.merge("success", FAKE_MERGE_EXIT="1", FAKE_REFUSAL="Changes must be made through a queue")
+        self.assertEqual((r.returncode, len(self.puts(r))), (1, 1), r.stderr + r.stdout)
+        self.assertIn("::error::", r.stdout)
 
     def test_a_failed_run_neither_comments_nor_merges(self):
         r, comments, merges = self.merge("success", "failure")
