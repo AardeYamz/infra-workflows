@@ -69,7 +69,7 @@ jobs:
           fi
           bump="$INPUT_BUMP"
           if [ -z "$bump" ]; then
-            labels=$(gh api "repos/$GH_REPO/commits/$SHA/pulls" --jq '[.[0].labels[]?.name] | join(",")')
+            labels=$(gh api "repos/$GH_REPO/commits/$SHA/pulls" --jq '[.[].labels[]?.name] | join(",")')
             case ",$labels," in
               *,release:skip,*)  echo "::notice::The PR is labelled release:skip; nothing to release."; exit 0 ;;
               *,release:major,*) bump="major" ;;
