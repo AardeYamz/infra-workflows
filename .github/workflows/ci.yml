@@ -343,10 +343,16 @@ jobs:
           VERSION: 8.30.1
           SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb # gitleaks_8.30.1_linux_x64.tar.gz
         run: |
-          curl -fsSL --retry 3 -o "$RUNNER_TEMP/gitleaks.tar.gz" \
-            "https://github.com/gitleaks/gitleaks/releases/download/v$VERSION/gitleaks_${VERSION}_linux_x64.tar.gz"
-          echo "$SHA256  $RUNNER_TEMP/gitleaks.tar.gz" | sha256sum -c -
-          tar -xzf "$RUNNER_TEMP/gitleaks.tar.gz" -C "$RUNNER_TEMP" gitleaks
+          # The self-hosted runner image ships the same pinned version (checksum-checked when it was built): use it.
+          if [ "$(gitleaks version 2>/dev/null)" = "$VERSION" ]; then
+            cp "$(command -v gitleaks)" "$RUNNER_TEMP/gitleaks"
+            echo "gitleaks $VERSION from the runner image"
+          else
+            curl -fsSL --retry 3 -o "$RUNNER_TEMP/gitleaks.tar.gz" \
+              "https://github.com/gitleaks/gitleaks/releases/download/v$VERSION/gitleaks_${VERSION}_linux_x64.tar.gz"
+            echo "$SHA256  $RUNNER_TEMP/gitleaks.tar.gz" | sha256sum -c -
+            tar -xzf "$RUNNER_TEMP/gitleaks.tar.gz" -C "$RUNNER_TEMP" gitleaks
+          fi
           "$RUNNER_TEMP/gitleaks" version
 
       - name: Which commits to scan
@@ -438,9 +444,16 @@ jobs:
           VERSION: 2.7.1
           SHA256: fb7dab19a8bd9bbe5c3189f09d4b7ee1820c9553a23bac202648a56efd2f6ee8 # osv-scanner_linux_amd64
         run: |
-          curl -fsSL --retry 3 -o "$RUNNER_TEMP/osv-scanner" \
-            "https://github.com/google/osv-scanner/releases/download/v$VERSION/osv-scanner_linux_amd64"
-          echo "$SHA256  $RUNNER_TEMP/osv-scanner" | sha256sum -c -
+          # Same as gitleaks: the runner image's copy when it is this version (a single binary, so its checksum is checked too).
+          installed=$(command -v osv-scanner || true)
+          if [ -n "$installed" ] && echo "$SHA256  $installed" | sha256sum -c --status -; then
+            cp "$installed" "$RUNNER_TEMP/osv-scanner"
+            echo "osv-scanner $VERSION from the runner image"
+          else
+            curl -fsSL --retry 3 -o "$RUNNER_TEMP/osv-scanner" \
+              "https://github.com/google/osv-scanner/releases/download/v$VERSION/osv-scanner_linux_amd64"
+            echo "$SHA256  $RUNNER_TEMP/osv-scanner" | sha256sum -c -
+          fi
           chmod +x "$RUNNER_TEMP/osv-scanner"
           "$RUNNER_TEMP/osv-scanner" --version
 
@@ -525,9 +538,16 @@ jobs:
           SHA256: d6a68a84c01a3d8ee933f60847decf1b4d0fd7791a26833b32b95922baf28974 # opengrep_linux_x86
           RULES_SHA: a5ad1714f00c9f7fde980cab0ea1d6dc6d414fd2 # semgrep/semgrep-rules, 2026-11-10
         run: |
-          curl -fsSL --retry 3 -o "$RUNNER_TEMP/opengrep" \
-            "https://github.com/opengrep/opengrep/releases/download/v$VERSION/opengrep_linux_x86"
-          echo "$SHA256  $RUNNER_TEMP/opengrep" | sha256sum -c -
+          # The runner image's copy when its checksum matches the pin (a single binary, like osv-scanner).
+          installed=$(command -v opengrep || true)
+          if [ -n "$installed" ] && echo "$SHA256  $installed" | sha256sum -c --status -; then
+            cp "$installed" "$RUNNER_TEMP/opengrep"
+            echo "opengrep $VERSION from the runner image"
+          else
+            curl -fsSL --retry 3 -o "$RUNNER_TEMP/opengrep" \
+              "https://github.com/opengrep/opengrep/releases/download/v$VERSION/opengrep_linux_x86"
+            echo "$SHA256  $RUNNER_TEMP/opengrep" | sha256sum -c -
+          fi
           chmod +x "$RUNNER_TEMP/opengrep"
           "$RUNNER_TEMP/opengrep" --version
           git init -q "$RUNNER_TEMP/rules"
