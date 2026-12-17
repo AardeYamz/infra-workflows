@@ -262,10 +262,11 @@ class BumpMergeTest(StepTest):
     workflow = "bump-repos.yml"
 
     def merge(self, *conclusions, **fake):
-        runs = [{"workflow_id": i, "event": "pull_request", "run_number": 1, "name": f"W{i}", "conclusion": c,
+        runs = [{"workflow_id": i, "event": "pull_request", "run_number": 1, "run_attempt": 3, "name": f"W{i}", "conclusion": c,
                  "html_url": f"https://run/{i}"} for i, c in enumerate(conclusions)]
         env = {"REPO": "o/r", "PR": "1", "BRANCH": "b", "METHOD": "squash", "WAIT_MINUTES": "1", "RUN_URL": "run-url",
-               "FAKE_RUNS": json.dumps({"workflow_runs": runs}), "FAKE_MERGED_BY": "open abc", "FAKE_COMMENT_IDS": ""}
+               "FAKE_RUNS": json.dumps({"workflow_runs": runs}), "FAKE_MERGED_BY": "open abc", "FAKE_COMMENT_IDS": "",
+               "MAX_ATTEMPTS": "3"}  # the step env: of bump-consumers.yml
         r = self.run_step("Wait for the PR's workflow runs, then merge", **dict(env, **fake))
         comments = self.made(r, "api", "repos/o/r/issues/1/comments")
         return r, comments, self.made(r, "pr", "merge")
@@ -295,7 +296,7 @@ class BumpMergeTest(StepTest):
 
     def test_a_run_cancelled_by_a_newer_commit_waits_for_that_commit(self):
         def runs(c):
-            return {"workflow_runs": [{"workflow_id": 0, "event": "pull_request", "run_number": 1, "name": "CI",
+            return {"workflow_runs": [{"workflow_id": 0, "event": "pull_request", "run_number": 1, "run_attempt": 3, "name": "CI",
                                        "conclusion": c, "html_url": "https://run/0"}]}
         r, _, merges = self.merge(FAKE_HEADS="open abc\nopen def",
                                   FAKE_RUNS_BY_SHA=json.dumps({"abc": runs("cancelled"), "def": runs("success")}))
