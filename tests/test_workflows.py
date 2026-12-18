@@ -45,6 +45,9 @@ case "$1 $2" in
       sha=${2#*head_sha=}; sha=${sha%%&*}
       jq -r "$4" <<< "$(jq -c --arg s "$sha" '.[$s] // {workflow_runs: []}' <<< "$FAKE_RUNS_BY_SHA")"
     else jq -r "$4" <<< "$FAKE_RUNS"; fi ;;
+  "api repos/"*"/actions/workflows/"*"/runs?"*)
+    [ -z "${FAKE_RUNS_EXIT:-}" ] || exit "$FAKE_RUNS_EXIT"
+    jq -r "$4" <<< "$FAKE_RUNS" ;;
   "workflow run") [ "$3" != "$FAKE_BAD_WORKFLOW" ] ;;
   *) echo "unexpected: gh $*" >&2; exit 99 ;;
 esac
@@ -333,6 +336,33 @@ class BumpMergeTest(StepTest):
 class BumpConsumersMergeTest(BumpMergeTest):
     """bump-consumers.yml carries its own copy of the wait loop."""
     workflow = "bump-consumers.yml"
+
+
+class SyncClockTest(StepTest):
+    workflow = "sync-clock.yml"
+
+    def tick(self, *conclusions, **fake):
+        runs = json.dumps({"workflow_runs": [{"conclusion": c} for c in conclusions]})
+        r = self.run_step("Start the sync, unless one ran in the last 6 hours",
+                          **dict({"OWNER": "o", "FAKE_RUNS": runs, "FAKE_BAD_WORKFLOW": ""}, **fake))
+        return r, self.made(r, "workflow", "run")
+
+    def test_starts_the_sync_when_none_ran(self):
+        for runs in ((), ("failure", "cancelled")):  # one that did not work does not count
+            with self.subTest(runs=runs):
+                r, started = self.tick(*runs)
+                self.assertEqual((r.returncode, len(started)), (0, 1), r.stderr)
+                self.assertIn("task=sync-prs", started[0])
+
+    def test_waits_while_a_run_is_recent_or_in_progress(self):
+        for run in ("success", None):
+            with self.subTest(run=run):
+                r, started = self.tick("failure", run)
+                self.assertEqual((r.returncode, started), (0, []), r.stderr)
+
+    def test_a_failed_lookup_fails_the_step(self):
+        r, started = self.tick(FAKE_RUNS_EXIT="1")
+        self.assertEqual((r.returncode != 0, started), (True, []))
 
 
 class DispatchAfterMergeTest(StepTest):
