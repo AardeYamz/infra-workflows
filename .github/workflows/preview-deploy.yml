@@ -306,21 +306,30 @@ jobs:
         # replaced the whole site with the default branch only, green. Each `gh` call below is also checked on its own.
         shell: bash
         run: |
-          gh api --paginate "repos/$GH_REPO/actions/artifacts?per_page=100" --jq '
+          # Which artifacts to look at costs calls in proportion to the open PRs, not to every artifact the repo ever made:
+          # one lookup by name per PR head, plus the newest page of artifacts for a PR's earlier build.
+          jq_builds='
             .artifacts[]
             | select((.expired | not) and (.name | test("^pr-[0-9]+-[0-9a-f]{40}$")))
             | select(.workflow_run.head_repository_id == .workflow_run.repository_id)
             | (.name | capture("^pr-(?<n>[0-9]+)-(?<sha>[0-9a-f]{40})$")) as $m
             | select(.workflow_run.head_sha == $m.sha)
-            | "\(.created_at) \($m.n) \($m.sha) \(.id)"' > "$RUNNER_TEMP/artifacts.raw" ||
-            { echo "::error::Could not list this repo's artifacts; nothing is staged."; exit 1; }
-          sort -r "$RUNNER_TEMP/artifacts.raw" > "$RUNNER_TEMP/artifacts.txt"
+            | "\(.created_at) \($m.n) \($m.sha) \(.id)"'
 
-          : > "$RUNNER_TEMP/staged.txt"; : > "$RUNNER_TEMP/skipped.txt"
           # --limit: gh returns 30 results by default, which would silently drop the rest of a busy repo's previews.
           prs=$(gh pr list --state open --limit 1000 --json number,headRefOid,isCrossRepository \
             --jq '.[] | select(.isCrossRepository | not) | "\(.number) \(.headRefOid)"') ||
             { echo "::error::Could not list the open PRs; nothing is staged."; exit 1; }
+          gh api "repos/$GH_REPO/actions/artifacts?per_page=100" --jq "$jq_builds" > "$RUNNER_TEMP/artifacts.raw" ||
+            { echo "::error::Could not list this repo's artifacts; nothing is staged."; exit 1; }
+          while read -r n head; do
+            test -n "$n" || continue
+            gh api "repos/$GH_REPO/actions/artifacts?name=pr-$n-$head&per_page=100" --jq "$jq_builds" >> "$RUNNER_TEMP/artifacts.raw" ||
+              { echo "::error::Could not list the artifacts for PR #$n; nothing is staged."; exit 1; }
+          done <<< "$prs"
+          sort -ru "$RUNNER_TEMP/artifacts.raw" > "$RUNNER_TEMP/artifacts.txt"
+
+          : > "$RUNNER_TEMP/staged.txt"; : > "$RUNNER_TEMP/skipped.txt"
           while read -r n head; do
             test -n "$n" || continue
             pick=$(awk -v n="$n" -v s="$head" '$2 == n && $3 == s {print $3, $4; exit}' "$RUNNER_TEMP/artifacts.txt")
@@ -503,11 +512,16 @@ jobs:
           post() {
             n=$1; body=$2
             id=$(gh api "repos/$GH_REPO/issues/$n/comments" --paginate \
-              --jq "[.[] | select(.body | startswith(\"$marker\"))] | last | .id // empty")
+              --jq "[.[] | select(.body | startswith(\"$marker\"))] | last | .id // empty") || return 1
             if test -n "$id"; then gh api -X PATCH "repos/$GH_REPO/issues/comments/$id" -f body="$marker
           $body" >/dev/null
             else gh pr comment "$n" --body "$marker
           $body" </dev/null; fi
           }
-          while read -r n sha; do post "$n" "**Preview:** ${URL//\{n\}/$n} (deployed \`$sha\`)"; done < "$RUNNER_TEMP/live.txt"
-          while read -r n sha run; do post "$n" "**No preview available:** \`$sha\` did not build. [Run]($run)"; done < "$RUNNER_TEMP/skipped.txt"
+          failed=''
+          while read -r n sha; do post "$n" "**Preview:** ${URL//\{n\}/$n} (deployed \`$sha\`)" || failed="$failed #$n"; done < "$RUNNER_TEMP/live.txt"
+          while read -r n sha run; do post "$n" "**No preview available:** \`$sha\` did not build. [Run]($run)" || failed="$failed #$n"; done < "$RUNNER_TEMP/skipped.txt"
+          if test -n "$failed"; then
+            echo "Could not comment the preview link on:$failed" | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 1   # continue-on-error keeps the run green; the step shows the failure
+          fi
