@@ -139,8 +139,9 @@ jobs:
           PY
           criticals=$(head -1 "$RUNNER_TEMP/report.md")
           title="Container images: fixable critical vulnerabilities"
-          number=$(gh issue list --state open --author 'app/github-actions' --limit 200 --json number,title \
-            --jq "[.[] | select(.title == \"$title\") | .number] | first // empty")
+          # Listed over REST: `gh issue list --author` searches, and did not return the workflow's own open issues (#239).
+          number=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues?state=open&creator=github-actions%5Bbot%5D&per_page=100" |
+            jq -rs --arg t "$title" '[.[][] | select(.title == $t and (.pull_request | not)) | .number] | first // empty')
           if [ "$criticals" = 0 ]; then
             echo "No fixable critical vulnerabilities."
             if [ -n "$number" ]; then gh issue close "$number" --comment "A later scan found none: $RUN_URL"; fi
