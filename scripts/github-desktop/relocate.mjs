@@ -45,6 +45,10 @@ process.exit(0);
 async function inDesktop(fn, fnArgs) {
   const local = process.env.LOCALAPPDATA, roaming = process.env.APPDATA;
   const kill = () => { try { execFileSync('taskkill', ['/F', '/IM', 'GitHubDesktop.exe'], { stdio: 'ignore' }); } catch {} };
+  // 0. Check there is a build to launch BEFORE closing anything: otherwise GitHub Desktop is killed and cannot be relaunched.
+  const appDir = existsSync(path.join(local, 'GitHubDesktop')) && readdirSync(path.join(local, 'GitHubDesktop')).filter(d => /^app-/.test(d) && existsSync(path.join(local, 'GitHubDesktop', d, 'GitHubDesktop.exe')))
+    .sort((x, y) => x.localeCompare(y, undefined, { numeric: true })).pop();
+  if (!appDir) throw new Error(`no app-* folder with GitHubDesktop.exe under ${path.join(local, 'GitHubDesktop')}; GitHub Desktop was left open and nothing was changed`);
   // 1. Close GitHub Desktop (it holds the DB open) and back up its IndexedDB.
   kill();
   await sleep(2500);
@@ -54,8 +58,6 @@ async function inDesktop(fn, fnArgs) {
 
   // 2. Launch the newest app-* build with a localhost-only debug port that Chromium picks itself
   //    (port 0), so no fixed port is guessable. It reports the port in DevToolsActivePort.
-  const appDir = readdirSync(path.join(local, 'GitHubDesktop')).filter(d => /^app-/.test(d) && existsSync(path.join(local, 'GitHubDesktop', d, 'GitHubDesktop.exe')))
-    .sort((x, y) => x.localeCompare(y, undefined, { numeric: true })).pop();
   const exe = path.join(local, 'GitHubDesktop', appDir, 'GitHubDesktop.exe');
   const portFile = path.join(roaming, 'GitHub Desktop', 'DevToolsActivePort');
   rmSync(portFile, { force: true });
