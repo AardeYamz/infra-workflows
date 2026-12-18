@@ -33,7 +33,10 @@ case "$1 $2" in
     else echo "$FAKE_MERGED_BY"; fi ;;
   "pr checks") echo "$FAKE_CHECKS" ;;
   "pr comment") exit "${FAKE_COMMENT_EXIT:-0}" ;;
-  "api --paginate") printf '%s' "$FAKE_COMMENT_IDS"; exit "${FAKE_LIST_EXIT:-0}" ;;
+  "issue close"|"issue edit"|"issue create") ;;
+  "api --paginate")
+    case "$3" in */issues\?*) printf '%s' "$FAKE_ISSUES"; exit "${FAKE_LIST_EXIT:-0}" ;; esac
+    printf '%s' "$FAKE_COMMENT_IDS"; exit "${FAKE_LIST_EXIT:-0}" ;;
   "api -X")  # FAKE_REFUSAL: the first merge is refused with this message
     if [ "$3" = PUT ] && [ -n "${FAKE_REFUSAL:-}" ] && [ ! -f "$RUNNER_TEMP/refused" ]; then
       touch "$RUNNER_TEMP/refused"; echo "gh: $FAKE_REFUSAL" >&2; exit 1
@@ -846,6 +849,41 @@ class BrokerMergeClaimTest(StepTest):
                 self.assertEqual(r.returncode, 0, r.stderr)
                 self.assertEqual(r.outputs, claimed)
                 self.assertEqual(bool(self.made(r, "pr", "comment")), bool(claimed))
+
+
+class DriftIssueTest(StepTest):
+    """terraform-drift.yml finds the issue it opened, so a clean plan closes it and more drift edits it."""
+
+    workflow = "terraform-drift.yml"
+
+    def report(self, status, issues):
+        """Runs the Terraform job's report step (the OpenTofu one differs only in wording)."""
+        with open(os.path.join(WORKFLOWS, self.workflow), encoding="utf-8") as f:
+            blocks = re.findall(r"^      - name: Report in an issue\n.*?^        run: \|\n((?:          [^\n]*\n|\n)+)", f.read(), re.M | re.S)
+        self.assertEqual(len(blocks), 2)
+        for block in blocks:
+            # Two pages, as `gh api --paginate` may print them.
+            r = self.run_script('echo plan > "$RUNNER_TEMP/plan.txt"\n' + textwrap.dedent(block), STATUS=status, TF_DIR="terraform",
+                                RUN_URL="u", OWNER="me", GITHUB_REPOSITORY="o/r", FAKE_ISSUES="[]" + json.dumps(issues))
+            self.assertEqual(r.returncode, 0, r.stderr)
+            yield r
+
+    def issues(self, **extra):
+        return [{"number": n, "title": f"{tool} drift: terraform", **extra} for n, tool in ((7, "Terraform"), (7, "OpenTofu"))]
+
+    def test_clean_plan_closes_the_open_issue(self):
+        for r in self.report("0", self.issues()):
+            self.assertEqual([c[2] for c in self.made(r, "issue", "close")], ["7"])
+
+    def test_more_drift_edits_the_open_issue(self):
+        for r in self.report("2", self.issues()):
+            self.assertEqual([c[2] for c in self.made(r, "issue", "edit")], ["7"])
+            self.assertFalse(self.made(r, "issue", "create"))
+
+    def test_pull_request_with_the_same_title_is_ignored(self):
+        for r in self.report("2", self.issues(pull_request={})):
+            self.assertFalse(self.made(r, "issue", "edit"))
+            self.assertTrue(self.made(r, "issue", "create"))
 
 
 if __name__ == "__main__":

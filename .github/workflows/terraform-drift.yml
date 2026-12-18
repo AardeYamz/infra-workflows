@@ -129,8 +129,9 @@ jobs:
             exit 1
           fi
           title="Terraform drift: $TF_DIR"
-          number=$(gh issue list --state open --author 'app/github-actions' --limit 200 --json number,title |
-            jq -r --arg t "$title" '[.[] | select(.title == $t) | .number] | first // empty')
+          # Listed over REST: `gh issue list --author` searches, and did not return the workflow's own open issues (#239).
+          number=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues?state=open&creator=github-actions%5Bbot%5D&per_page=100" |
+            jq -rs --arg t "$title" '[.[][] | select(.title == $t and (.pull_request | not)) | .number] | first // empty')
           if [ "$STATUS" = 0 ]; then
             echo "No drift." | tee -a "$GITHUB_STEP_SUMMARY"
             if [ -n "$number" ]; then
@@ -286,8 +287,9 @@ jobs:
             exit 1
           fi
           title="OpenTofu drift: $TF_DIR"
-          number=$(gh issue list --state open --author 'app/github-actions' --limit 200 --json number,title |
-            jq -r --arg t "$title" '[.[] | select(.title == $t) | .number] | first // empty')
+          # Listed over REST: `gh issue list --author` searches, and did not return the workflow's own open issues (#239).
+          number=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues?state=open&creator=github-actions%5Bbot%5D&per_page=100" |
+            jq -rs --arg t "$title" '[.[][] | select(.title == $t and (.pull_request | not)) | .number] | first // empty')
           if [ "$STATUS" = 0 ]; then
             echo "No drift." | tee -a "$GITHUB_STEP_SUMMARY"
             if [ -n "$number" ]; then
