@@ -10,8 +10,21 @@ runs:
 
     - name: Install the linter
       shell: bash
+      # The self-hosted runner image (infra-sites runner/Dockerfile) holds this linter's node_modules, installed the same
+      # way from main. It is used only when its package.json and lockfile are byte for byte this action's, so the versions
+      # are exactly the lockfile's; otherwise (GitHub-hosted runners, or a lockfile the image does not have yet) npm ci.
       # --ignore-scripts: a compromised dependency must not run its install scripts in every caller's CI.
-      run: npm ci --ignore-scripts --no-audit --no-fund --prefix "$GITHUB_ACTION_PATH"
+      env:
+        BAKED: /opt/lint-deps/mermaid-lint
+      run: |
+        if [ -d "$BAKED/node_modules" ] && [ ! -e "$GITHUB_ACTION_PATH/node_modules" ] &&
+          cmp -s "$BAKED/package.json" "$GITHUB_ACTION_PATH/package.json" &&
+          cmp -s "$BAKED/package-lock.json" "$GITHUB_ACTION_PATH/package-lock.json"; then
+          ln -s "$BAKED/node_modules" "$GITHUB_ACTION_PATH/node_modules"
+          echo "Using the runner image's node_modules (same package.json and lockfile)."
+        else
+          npm ci --ignore-scripts --no-audit --no-fund --prefix "$GITHUB_ACTION_PATH"
+        fi
 
     # The linter lists the caller's files with `git ls-files`, so it runs in the caller's workspace.
     - name: Lint
