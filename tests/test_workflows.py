@@ -624,7 +624,7 @@ class VercelDeployTest(StepTest):
 
 
 class GitleaksRangeTest(StepTest):
-    """ci.yml's gitleaks job scans only the commits a run adds, and the whole history when it cannot tell which."""
+    """ci.yml's gitleaks step scans only the commits a run adds, and the whole history when it cannot tell which."""
 
     workflow = "ci.yml"
 
@@ -658,7 +658,7 @@ class GitleaksRangeTest(StepTest):
 
 
 class GateTest(StepTest):
-    """ci.yml's gate fails when an enabled gitleaks job did not succeed."""
+    """ci.yml's gate fails when an enabled gitleaks scan did not succeed."""
 
     workflow = "ci.yml"
     JOBS = ("DIAGRAMS", "ACTIONLINT", "ZIZMOR", "GITLEAKS", "OSV_SCANNER", "SAST", "CODEQL", "DEPENDENCY_REVIEW", "BRANCH_LIMIT",
@@ -694,6 +694,11 @@ class GateTest(StepTest):
 
     def test_a_finding_blocks(self):
         self.assertEqual(self.gate("true", "failure"), 1)
+
+    def test_a_failed_scan_job_blocks_even_when_no_scanner_is_required(self):
+        # e.g. its checkout failed, so every scanner step reports `skipped`
+        self.assertEqual(self.gate_with(REQUIRED="test", RESULT_TEST="success", RESULT_SCAN="failure"), 1)
+        self.assertEqual(self.gate_with(REQUIRED="test", RESULT_TEST="success", RESULT_SCAN="success"), 0)
 
     def test_a_skipped_scan_blocks_when_enabled(self):
         self.assertEqual(self.gate("true", "skipped"), 1)
@@ -761,6 +766,40 @@ class OptInJobsTest(unittest.TestCase):
         self.assertIn("branch-limit: true", ci_call)
         self.assertRegex(ci_call, r"(?m)^      pull-requests: write\b", "the caller must grant what branch-limit asks for")
         self.assertRegex(ci_call, r"(?m)^      id-token: write\b", "the caller must grant what sync-prs asks for, even with it off")
+
+
+class ScanJobTest(unittest.TestCase):
+    """ci.yml runs gitleaks, osv-scanner and sast as steps of one `scan` job, and the gate still sees each one's result."""
+
+    SCANNERS = {"gitleaks": ("gitleaks-install", "range", "gitleaks"), "sast": ("sast-install", "sast"),
+                "osv-scanner": ("osv-install", "osv-scanner")}
+
+    def setUp(self):
+        self.jobs = workflow_jobs("ci.yml")
+
+    def test_the_scanners_are_no_jobs_of_their_own(self):
+        for name in self.SCANNERS:
+            self.assertNotIn(name, self.jobs)
+        self.assertEqual(self.jobs["scan"].count("uses: actions/checkout@"), 1, "one clone for all three")
+
+    def test_a_failed_scanner_does_not_stop_the_next(self):
+        block = self.jobs["scan"]
+        for name, ids in self.SCANNERS.items():
+            first = re.search(rf"(?m)^        id: {re.escape(ids[0])}\n        if: (.*)$", block).group(1)
+            self.assertIn("!cancelled() && steps.checkout.outcome == 'success'", first, name)
+            for before, sid in zip(ids, ids[1:]):
+                cond = re.search(rf"(?m)^        id: {re.escape(sid)}\n        if: (.*)$", block).group(1)
+                self.assertEqual(cond, f"${{{{ !cancelled() && steps.{before}.outcome == 'success' }}}}", sid)
+
+    def test_each_scanner_has_an_output_and_the_gate_reads_it(self):
+        block, gate = self.jobs["scan"], self.jobs["gate"]
+        for name, ids in self.SCANNERS.items():
+            self.assertRegex(block, rf"(?m)^      {re.escape(name)}: .*steps\.{re.escape(ids[-1])}\.outcome }}}}$")
+            env = "RESULT_" + name.upper().replace("-", "_")
+            self.assertIn(f"{env}: ${{{{ needs.scan.outputs.{name} || needs.scan.result }}}}", gate)
+        self.assertIn("RESULT_SCAN: ${{ needs.scan.result }}", gate)
+        needs = re.search(r"(?m)^    needs: \[(.*)\]$", gate).group(1).split(", ")
+        self.assertIn("scan", needs)
 
 
 class BrokerMergeClaimTest(StepTest):
