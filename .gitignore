@@ -1,3 +1,4 @@
-node_modules/
+# No trailing slash: the diagram linters may link node_modules to the runner image's copy (mermaid-lint/action.yml).
+node_modules
 __pycache__/
 *.pyc
