@@ -31,6 +31,20 @@ class SyntaxTest(unittest.TestCase):
         self.assertEqual(subprocess.run(["node", script], capture_output=True).returncode, 2)
         self.assertEqual(subprocess.run(["node", script, "claude-sessions"], capture_output=True).returncode, 2)
 
+    @unittest.skipUnless(shutil.which("node"), "Node not installed")
+    def test_relocate_checks_the_app_folder_before_closing_github_desktop(self):
+        """With no app-* build to launch, --apply must fail with a message before it kills or backs up anything."""
+        script = os.path.join(REPO, "scripts", "github-desktop", "relocate.mjs")
+        with tempfile.TemporaryDirectory() as tmp:
+            os.makedirs(os.path.join(tmp, "local", "GitHubDesktop", "app-1.0.0"))  # no GitHubDesktop.exe inside
+            os.makedirs(os.path.join(tmp, "roaming"))
+            env = dict(os.environ, LOCALAPPDATA=os.path.join(tmp, "local"), APPDATA=os.path.join(tmp, "roaming"), TEMP=tmp)
+            r = subprocess.run(["node", script, "github-desktop", "--from", "C:\\a", "--to", "C:\\b", "--apply"],
+                               capture_output=True, text=True, env=env)
+            self.assertNotEqual(r.returncode, 0)
+            self.assertIn("GitHub Desktop was left open", r.stderr)
+            self.assertNotIn("backup:", r.stdout)
+
 
 class BumpConsumersTest(unittest.TestCase):
     @unittest.skipUnless(shutil.which("perl") and shutil.which("bash"), "Perl or bash not installed")
