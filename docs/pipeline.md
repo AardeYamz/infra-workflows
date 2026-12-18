@@ -24,9 +24,9 @@ After editing one, run `d2 --layout elk --pad 20 docs/<name>.d2 docs/<name>.svg`
    | `lint`: actionlint | broken workflows | a syntax, expression or input error, or a shellcheck warning in a `run:` script |
    | `lint`: zizmor | insecure workflows | template injection, unpinned actions, persisted credentials, overscoped tokens (SARIF to code scanning on public repos, annotations on private) |
    | `lint`: mermaid-lint, d2-lint | broken docs diagrams | a mermaid block fails to parse, a D2 file fails to compile and lay out |
-   | `gitleaks` | leaked secrets | any finding in the run's new commits |
-   | `osv-scanner` | vulnerable dependencies | a PR adds a known vulnerability (known ones are reported, not blocking) |
-   | `sast` (Opengrep) | vulnerable code | a PR adds an ERROR-level security finding |
+   | `scan`: gitleaks | leaked secrets | any finding in the run's new commits |
+   | `scan`: osv-scanner | vulnerable dependencies | a PR adds a known vulnerability (known ones are reported, not blocking) |
+   | `scan`: sast (Opengrep) | vulnerable code | a PR adds an ERROR-level security finding |
    | `codeql` (opt-in) | vulnerable code, deeper | an alert at code scanning's threshold |
    | `dependency-review` (opt-in, PRs) | vulnerable new packages | a PR adds a package at or above `moderate` |
    | `Branch limit` (PRs) | branch sprawl | the repo has more than 40 branches, the PR's own not counted |
