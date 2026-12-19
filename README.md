@@ -47,6 +47,7 @@ The whole pipeline a consumer's change goes through, step by step with what each
   zizmor.yml        zizmor settings for this repo
 mermaid-lint/       composite action: action.yml + lint.mjs, fixtures in test/
 d2-lint/            same, for D2
+diagram-changes/    composite action: did a *.md or *.d2 file change? (ci.yml, diagram-lint.yml)
 deploy-cloudflare/  composite action: preview-deploy.yml's Cloudflare deploy (installs infra-cf-worker when access-gated)
 deploy-vercel/      same, for Vercel
 preview-index/      composite action: preview-deploy.yml's page listing the open PRs' previews
