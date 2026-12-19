@@ -2,10 +2,10 @@ name: Merge the default branch into PRs (broker)
 
 # After a push to main, merges main into each open, behind, same-repo PR of the calling repo at once, as the AardeYamz
 # automation App, with a one-hour token from the token broker (AardeYamz/infra-token-broker, grant `sync`: Contents, Workflows
-# and Pull requests write on this repo only, from this file on main only). Same logic as infra-sites' hourly sync
+# and Pull requests write on this repo only, from this file on main only). Same logic as infra-sites' 6-hourly sync
 # (scripts/github/repos.py sync-prs): a conflicting PR gets one comment, `no-sync` and Dependabot PRs are skipped, and
 # ci-owned paths take main's copy. Pushes made by the App start the PR's pull_request runs, and it may push workflow changes.
-# Without a token from the broker it does nothing: the hourly sync still runs, and GITHUB_TOKEN could not do this properly.
+# Without a token from the broker it does nothing: the 6-hourly sync still runs, and GITHUB_TOKEN could not do this properly.
 #
 # Caller:
 #   on:
@@ -61,7 +61,7 @@ jobs:
 
       - name: No token from the broker
         if: steps.broker.outputs.source != 'broker'
-        run: echo "::notice::No token from the broker; leaving the PRs to the hourly sync."
+        run: echo "::notice::No token from the broker; leaving the PRs to the 6-hourly sync."
 
       - if: steps.broker.outputs.source == 'broker'
         uses: $/pr-sync
