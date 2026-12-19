@@ -142,7 +142,7 @@ jobs:
           [ "$KEEP" -ge 1 ] || { echo "::error::keep must be at least 1"; exit 1; }
           : > versions.txt
           if [ -n "$DIR" ]; then
-            find "$DIR" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' | grep -E -- "$PATTERN" >> versions.txt || true
+            find "$DIR" -mindepth 1 -maxdepth 1 -type d | sed 's#.*/##' | grep -E -- "$PATTERN" >> versions.txt || true
             if [ -n "$INDEX" ]; then keys=$(jq -r 'keys[]' "$INDEX"); grep -E -- "$PATTERN" <<< "$keys" >> versions.txt || true; fi
           fi
           [ "$TAGS" != true ] || git tag -l | grep -E -- "$PATTERN" >> versions.txt || true
@@ -169,7 +169,7 @@ jobs:
             git -C "$scan/$repo" config gc.auto 0
             git -C "$scan/$repo" config maintenance.auto false
             refs=(HEAD)
-            prs=$(gh pr list -R "$OWNER/$repo" --state open --limit 200 --json number --jq '.[].number')
+            prs=$(gh api --paginate "repos/$OWNER/$repo/pulls?state=open&per_page=100" --jq '.[].number')
             for n in $prs; do refs+=("refs/pull/$n/head"); done
             for ref in "${refs[@]}"; do
               git -C "$scan/$repo" fetch -q --depth 1 "$url" "$ref" || { echo "::error::cannot read $OWNER/$repo $ref"; exit 1; }
