@@ -90,7 +90,7 @@ jobs:
         with:
           persist-credentials: false
 
-      # Keeps the token out of a reused runner's home folder (see terraform-plan-comment.yml).
+      # Keeps the token out of a reused runner's home folder (see terraform-plan.yml).
       - name: Keep the CLI credentials in the job's temp folder
         working-directory: .
         run: echo "TF_CLI_CONFIG_FILE=$RUNNER_TEMP/terraformrc" >> "$GITHUB_ENV"
