@@ -5,7 +5,8 @@ name: Vercel deploy budget
 # top branches and projects, and fails the job at `fail-at` so the schedule's failure email is the alert.
 #
 # Rejected deploys may leave no deployment record, so the count can only approach the cap, never show it exceeded. Treat `warn-at` as
-# the real signal. The Vercel list endpoint returns at most 100 per page; the job follows `pagination.next` until the window is covered.
+# the real signal. The Vercel list endpoint returns at most 100 per page; the job follows `pagination.next` until the window is covered,
+# for at most 50 pages: past 5,000 deployments the count stops there.
 #
 # The caller owns the trigger (a schedule and/or `workflow_dispatch`). The token only needs read access to deployments: create it in
 # Vercel under Account Settings > Tokens, scoped to the team, and keep it as the secret `vercel-token`. The team id is not secret, but may be passed as the secret `vercel-team-id` instead of the `team-id` input.
