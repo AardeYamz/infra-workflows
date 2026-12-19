@@ -69,11 +69,11 @@ SECURITY.md
 
 ## Reusable workflows
 
-Every one also takes `runs-on` (default: the caller's `vars.RUNNER`, else `ubuntu-26.04`). Each file's header has a sample caller. Grant every permission listed: a called job can't get more than its caller grants.
+Every one also takes `runs-on` (default: the caller's `vars.RUNNER`, else `ubuntu-26.04`; `zap-baseline.yml` ignores `vars.RUNNER`). Each file's header has a sample caller. Grant every permission listed: a called job can't get more than its caller grants.
 
 | Workflow | Inputs | Caller grants | What it does |
 |---|---|---|---|
-| [`ci.yml`](.github/workflows/ci.yml) | `diagrams`, `d2`, `workflow-lint`, `zizmor`, `zizmor-advanced-security` (`true`; public repos only upload), `gitleaks` (`true`; `auto`: public repos only; `false`), `osv-scanner` (`true`), `sast` (`true`), `sast-languages`, `codeql`, `dependency-review`, `dependency-review-severity` (`moderate`), `test`, `install`, `node-version`, `python-version`, `docs-only-paths`, `branch-limit` (`false`; needs `pull-requests: write`), `max-branches` (`40`), `sync-prs` (`false`; needs `id-token: write`), `broker-url`, `ci-owned-paths`, `required`, `tests` | One entry point: runs whichever of the checks below the caller turns on in one run (the diagram and workflow linters as steps of one `ci / lint` job; a pins-only merge that already passed on its PR is not checked again on the default branch), a `ci / gitleaks` secret scan of the run's new commits (pinned, checksum-checked binary; values redacted; a repo's `.gitleaks.toml` and `.gitleaksignore` apply) that fails the gate on any finding, a `ci / osv-scanner` dependency check (every ecosystem osv.dev knows; a PR fails only on vulnerabilities it adds, the rest are reported), a `ci / sast` Opengrep scan with the vulnerability-grade rules of semgrep/semgrep-rules (a PR fails only on ERROR findings it adds), plus a test job that a docs-only PR skips (so required checks still report), and a final `ci / gate` job that fails unless every required job succeeded, so a repo can require just `ci / gate`. `required` narrows which jobs the gate waits for (default: every enabled one), a `ci / branch-limit` check that fails a PR while the repo is over `max-branches` (the nested `branch-limit.yml`; only that job can comment), and, with `sync-prs`, a push-to-default-branch job that merges the default branch into open PRs through the token broker (the nested `sync-prs-broker.yml`; no `needs:`, not gated) |
+| [`ci.yml`](.github/workflows/ci.yml) | `diagrams`, `d2`, `d2-check`, `d2-layout`, `d2-pad`, `workflow-lint`, `zizmor`, `zizmor-advanced-security` (`true`; public repos only upload), `gitleaks` (`true`; `auto`: public repos only; `false`), `osv-scanner` (`true`), `sast` (`true`), `sast-languages`, `codeql`, `codeql-languages` (`javascript-typescript,actions`), `dependency-review`, `dependency-review-severity` (`moderate`), `test`, `install`, `node-version`, `python-version`, `docs-only-paths`, `branch-limit` (`false`; needs `pull-requests: write`), `max-branches` (`40`), `sync-prs` (`false`; needs `id-token: write`), `broker-url`, `ci-owned-paths`, `required`, `tests`, `timeout-minutes` (`15`; test job) | One entry point: runs whichever of the checks below the caller turns on in one run (the diagram and workflow linters as steps of one `ci / lint` job; a pins-only merge that already passed on its PR is not checked again on the default branch), a `ci / gitleaks` secret scan of the run's new commits (pinned, checksum-checked binary; values redacted; a repo's `.gitleaks.toml` and `.gitleaksignore` apply) that fails the gate on any finding, a `ci / osv-scanner` dependency check (every ecosystem osv.dev knows; a PR fails only on vulnerabilities it adds, the rest are reported), a `ci / sast` Opengrep scan with the vulnerability-grade rules of semgrep/semgrep-rules (a PR fails only on ERROR findings it adds), plus a test job that a docs-only PR skips (so required checks still report), and a final `ci / gate` job that fails unless every required job succeeded, so a repo can require just `ci / gate`. `required` narrows which jobs the gate waits for (default: every enabled one), a `ci / branch-limit` check that fails a PR while the repo is over `max-branches` (the nested `branch-limit.yml`; only that job can comment), and, with `sync-prs`, a push-to-default-branch job that merges the default branch into open PRs through the token broker (the nested `sync-prs-broker.yml`; no `needs:`, not gated) | | One entry point for CI: runs every check the caller turns on in one run, ending in `ci / gate`. See [ci.yml](#ciyml) |
 | [`diagram-lint.yml`](.github/workflows/diagram-lint.yml) | `mermaid` (`true`), `d2` (`false`), `changed-only` (`true`) | `contents: read` | Runs `mermaid-lint` and/or `d2-lint`. On a PR or push that changes no `*.md` or `*.d2` file, the job passes without linting |
 | [`zizmor.yml`](.github/workflows/zizmor.yml) | `advanced-security` (`true`) | `contents: read`, `security-events: write`, `actions: read` | Lints workflow files with zizmor and uploads SARIF from public repos; private repos (no code scanning on a personal plan) and `false` get annotations and a failing job instead |
 | [`codeql.yml`](.github/workflows/codeql.yml) | `languages` (`javascript-typescript,actions`) | `contents: read`, `security-events: write`, `actions: read` | CodeQL analysis, uploaded to code scanning (needs code scanning) |
@@ -108,9 +108,9 @@ Every one also takes `runs-on` (default: the caller's `vars.RUNNER`, else `ubunt
 | [`version-bump-broker.yml`](.github/workflows/version-bump-broker.yml) | `broker-url`, `language` (required: `cargo`, `npm`, `python`), `manifest`, `lock`, `code-paths` (`^src/`) | `contents: write`, `pull-requests: read`, `id-token: write` | Called from a `workflow_run` caller: tags the default branch's new version `vX.Y.Z`, then commits the next minor version on each open PR that changes code or dependencies (Dependabot's included), merging the default branch into a stale one, as the App with a broker token (grant `version-bump`). Without a token it only tags. Pair it with the language's action ([`cargo`](version-bump-cargo/action.yml), [`npm`](version-bump-npm/action.yml), [`python`](version-bump-python/action.yml)) in `check` mode in the required CI job, which fails a PR whose bump is missing |
 | [`d2-render-broker.yml`](.github/workflows/d2-render-broker.yml) | `broker-url`, `layout`, `pad` | `contents: read`, `pull-requests: read`, `id-token: write` | Called from a `workflow_run` caller on CI's `requested`: on each open PR that changes a `.d2` file, renders it with the pinned native d2 and commits the changed `.svg` beside it to the PR branch, as the App with a broker token (grant `d2-render`). A name starting with `_` is an include and gets no picture. Without a token it renders nothing |
 | [`dispatch-after-merge.yml`](.github/workflows/dispatch-after-merge.yml) | `workflows` (required) | `contents: read`, `actions: write` | Runs workflows on the default branch with `workflow_dispatch`, for a deploy after an auto-merge (which starts no `push` runs). The caller job `needs:` the auto-merge job and checks its `merged` output |
-| [`preview-build.yml`](.github/workflows/preview-build.yml) | `build`, `output`, `deploy-workflow`, `dispatch` (default true), `install`, `node-version`, `python-version`, `retention-days` (default 3) | Builds each open same-repo PR once per commit into an artifact `pr-<n>-<sha>` (no secrets), then dispatches the caller's deploy. A push builds one PR, not every open PR. Dependabot PRs are built by their own run (the caller's `permissions:` block gives it a write token) |
+| [`preview-build.yml`](.github/workflows/preview-build.yml) | `build`, `output`, `deploy-workflow`, `dispatch` (default true), `install`, `node-version`, `python-version`, `timeout-minutes` (`15`), `retention-days` (default 3) | Builds each open same-repo PR once per commit into an artifact `pr-<n>-<sha>` (no secrets), then dispatches the caller's deploy. A push builds one PR, not every open PR. Dependabot PRs are built by their own run (the caller's `permissions:` block gives it a write token) |
 | [`preview-dispatch-broker.yml`](.github/workflows/preview-dispatch-broker.yml) | `deploy-workflow`, `broker-url` | `contents: read`, `actions: write`, `id-token: write` | Starts the deploy for `preview-build.yml` with `dispatch: false` (output `ready`), with a broker token as above. Live on v3.yannislam.org; the other preview and retry callers are moving to it ([infra-token-broker#1](https://github.com/AardeYamz/infra-token-broker/issues/1)). Each caller also needs the repo variable `BROKER_URL` and its repo in the broker's policy |
-| [`preview-deploy.yml`](.github/workflows/preview-deploy.yml) | `build-workflow` or `pr-data-paths` (builds each PR's data with `main`'s code in the deploy job, storing no artifacts; the build sees `PREVIEW_PR`), `provider` (`cloudflare`, `vercel`) or `deploy-command`, `access-gated`, `keep-routes`, `vercel-org-id`, `vercel-project-id`, `preview-url`, `pr-path`, `main-build`, `main-output`, `main-dest`, `index-path`, `index-title`, `index-pr-path`, `stage-command` | Stages the newest build of every open PR (plus the default branch, optionally, built in a separate job without secrets), deploys with `deploy-token` / `deploy-account-id` secrets through [`deploy-cloudflare`](deploy-cloudflare/action.yml) (with `access-gated`, it first installs the Access-gated Worker package from [infra-cf-worker](https://github.com/AardeYamz/infra-cf-worker), so the caller's Worker imports `@aardeyamz/infra-cf-worker`), [`deploy-vercel`](deploy-vercel/action.yml) or the caller's command, with `index-path`, writes a page listing them ([`preview-index`](preview-index/action.yml)), and comments each PR's preview link. Single-lane: a burst of builds ends in one or two deploys |
+| [`preview-deploy.yml`](.github/workflows/preview-deploy.yml) | `build-workflow` or `pr-data-paths` (builds each PR's data with `main`'s code in the deploy job, storing no artifacts; the build sees `PREVIEW_PR`), `provider` (`cloudflare`, `vercel`) or `deploy-command`, `access-gated`, `keep-routes`, `vercel-org-id`, `vercel-project-id`, `preview-url`, `pr-path`, `main-build`, `main-output`, `main-dest`, `index-path`, `index-title`, `index-pr-path`, `stage-command`, `deploy-env`, `install`, `node-version`, `python-version`, `timeout-minutes` (`15`) | Stages the newest build of every open PR (plus the default branch, optionally, built in a separate job without secrets), deploys with `deploy-token` / `deploy-account-id` secrets through [`deploy-cloudflare`](deploy-cloudflare/action.yml) (with `access-gated`, it first installs the Access-gated Worker package from [infra-cf-worker](https://github.com/AardeYamz/infra-cf-worker), so the caller's Worker imports `@aardeyamz/infra-cf-worker`), [`deploy-vercel`](deploy-vercel/action.yml) or the caller's command, with `index-path`, writes a page listing them ([`preview-index`](preview-index/action.yml)), and comments each PR's preview link. Single-lane: a burst of builds ends in one or two deploys |
 
 ```yaml
 jobs:
@@ -119,6 +119,22 @@ jobs:
     with:
       d2: true
 ```
+
+### ci.yml
+
+One entry point for CI. The caller turns checks on with inputs; [docs/pipeline.md](docs/pipeline.md) says what each one guards against.
+
+- **Lint** (`ci / lint`): the diagram and workflow linters, as steps of one job. `d2-check` also fails on a stale `.svg`.
+- **Scans** (`ci / scan`): each PR fails only on what it adds, except gitleaks, which fails on any finding.
+  - gitleaks reads the run's new commits (pinned, checksum-checked binary; values redacted; the repo's `.gitleaks.toml` and `.gitleaksignore` apply).
+  - osv-scanner checks dependencies in every ecosystem osv.dev knows; known vulnerabilities are reported.
+  - sast runs Opengrep with the vulnerability-grade rules of semgrep/semgrep-rules; only ERROR findings fail.
+- **Test** (`test`, or `tests` for a matrix): a docs-only PR skips it, so required checks still report.
+- **Branch limit** (`ci / branch-limit`): fails a PR while the repo is over `max-branches` (the nested `branch-limit.yml`; only that job can comment).
+- **Sync PRs** (`sync-prs`): on a push to the default branch, merges it into open PRs through the token broker (the nested `sync-prs-broker.yml`; no `needs:`, not gated).
+- **Gate** (`ci / gate`): fails unless every required job succeeded, so a repo can require just this check. `required` narrows which jobs it waits for (default: every enabled one); [allowed skips](docs/pipeline.md#the-gate).
+
+A pins-only merge that already passed on its PR is not checked again on the default branch.
 
 ## Workflows this repo runs itself
 
@@ -131,6 +147,27 @@ jobs:
 | [`scorecard.yml`](.github/workflows/scorecard.yml) | Weekly, push to `main`, branch protection changes, manual | OpenSSF Scorecard (repo-only; Scorecard won't publish from a reusable workflow) |
 
 The [`release-tags` ruleset](.github/rulesets/release-tags.json) stops a `vX.Y.Z` tag being moved or deleted. The [default-branch ruleset](.github/rulesets/default-branch-protection.json) blocks deletion and force-push on `main`, requires PRs with resolved threads, the Self-test checks and a code scanning gate; admins bypass through a PR only. Apply it with `gh api repos/AardeYamz/infra-workflows/rulesets --method POST --input .github/rulesets/default-branch-protection.json` (`/rulesets/<id> --method PUT` to update). Secret scanning and push protection are on.
+
+## Pinned tool versions
+
+Besides actions (pinned by SHA in each `uses:`). Change the version in the file named, and this table with it.
+
+| Tool | Version | Pinned in |
+|---|---|---|
+| gitleaks | `8.30.1` | [`ci.yml`](.github/workflows/ci.yml) |
+| Opengrep | `2.1.0` | [`ci.yml`](.github/workflows/ci.yml) |
+| semgrep-rules | `a5ad1714f00c` | [`ci.yml`](.github/workflows/ci.yml) |
+| osv-scanner | `2.7.1` | [`ci.yml`](.github/workflows/ci.yml) |
+| Trivy | `0.77.0` | [`trivy-images.yml`](.github/workflows/trivy-images.yml) |
+| ZAP (image digest) | `d0fa70b1d435` | [`zap-baseline.yml`](.github/workflows/zap-baseline.yml) |
+| d2 | `0.11.0` | [`d2-install`](d2-install/action.yml) |
+| `@terrastruct/d2` | `^0.3.0` | [`d2-lint`](d2-lint/package.json) |
+| mermaid | `^12.4.1` | [`mermaid-lint`](mermaid-lint/package.json) |
+| jsdom | `^31.0.1` | [`mermaid-lint`](mermaid-lint/package.json) |
+| Wrangler | `4.169.1` | [`deploy-cloudflare`](deploy-cloudflare/action.yml) |
+| Vercel CLI | `68.0.0` | [`deploy-vercel`](deploy-vercel/action.yml) |
+| Terraform (default) | `1.17.2` | [`terraform-*.yml`](.github/workflows) (`terraform-version` inputs) |
+| OpenTofu (default) | `1.13.11` | [`terraform-*.yml`](.github/workflows) (`tofu-version` inputs) |
 
 ## Testing workflows locally
 
