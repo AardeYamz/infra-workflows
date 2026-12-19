@@ -12,6 +12,15 @@ name: CodeQL
 #       uses: AardeYamz/infra-workflows/.github/workflows/codeql.yml@<sha> # <tag>
 #       with:
 #         languages: javascript-typescript,actions
+#
+# Each language is analysed in its own job, at the same time (check names `Analyze (<language>)`), so the run takes as
+# long as the slowest language instead of all of them in turn. Each uploads under category `/language:<language>`.
+# The last job, `Analyze (CodeQL)`, fails unless every language succeeded: rulesets keep requiring that one name.
+#
+# Rust: the extractor runs `cargo` to load the crate graph (fetching every dependency and running build scripts and proc
+# macros), over a minute for a Tauri app. The cargo home's registry and git sources and the extractor's cargo target
+# directory are cached, keyed on the Cargo.lock files, so a later run with the same lockfiles reuses them. What is
+# extracted and queried is the same either way.
 on:
   workflow_call:
     inputs:
@@ -28,22 +37,77 @@ permissions:
   contents: read
 
 jobs:
+  # Expressions cannot split a string, so the comma-separated list becomes the matrix's JSON here.
+  languages:
+    name: Languages
+    runs-on: ${{ inputs.runs-on || vars.RUNNER || 'ubuntu-26.04' }}
+    timeout-minutes: 5
+    permissions: {}
+    outputs:
+      list: ${{ steps.split.outputs.list }}
+    steps:
+      - id: split
+        shell: bash
+        env:
+          LANGUAGES: ${{ inputs.languages }}
+        run: |
+          list=$(jq -cn --arg l "$LANGUAGES" '$l | split(",") | map(gsub("^\\s+|\\s+$"; "")) | map(select(length > 0)) | unique')
+          if [ "$list" = '[]' ]; then echo "::error::No CodeQL language given"; exit 1; fi
+          echo "Languages: $list"
+          echo "list=$list" >> "$GITHUB_OUTPUT"
+
   analyze:
-    name: Analyze (CodeQL)
+    name: Analyze (${{ matrix.language }})
+    needs: languages
     runs-on: ${{ inputs.runs-on || vars.RUNNER || 'ubuntu-26.04' }}
     timeout-minutes: 30
     permissions:
       contents: read
       security-events: write
       actions: read
+    strategy:
+      fail-fast: false
+      matrix:
+        language: ${{ fromJSON(needs.languages.outputs.list) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+      - name: Cache cargo sources and build-script output (Rust)
+        if: matrix.language == 'rust' && hashFiles('**/Cargo.lock') != ''
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          languages: ${{ inputs.languages }}
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            ${{ runner.temp }}/codeql-rust-target
+          key: codeql-rust-${{ runner.os }}-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: codeql-rust-${{ runner.os }}-
+      - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          languages: ${{ matrix.language }}
           build-mode: none
-      - uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+      - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        env:
+          # A fixed target directory (the cache above) instead of a new scratch one for each extraction.
+          CODEQL_EXTRACTOR_RUST_OPTION_CARGO_TARGET_DIR: ${{ matrix.language == 'rust' && format('{0}/codeql-rust-target', runner.temp) || '' }}
         with:
-          category: /language:${{ inputs.languages }}
+          category: /language:${{ matrix.language }}
+
+  # The check rulesets require (`codeql / Analyze (CodeQL)` in this repo's own ruleset).
+  result:
+    name: Analyze (CodeQL)
+    if: always()
+    needs: [languages, analyze]
+    runs-on: ${{ inputs.runs-on || vars.RUNNER || 'ubuntu-26.04' }}
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - shell: bash
+        env:
+          LANGUAGES: ${{ needs.languages.result }}
+          ANALYZE: ${{ needs.analyze.result }}
+        run: |
+          echo "languages: $LANGUAGES, analyze: $ANALYZE"
+          [ "$LANGUAGES" = success ] && [ "$ANALYZE" = success ]
