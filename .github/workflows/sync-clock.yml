@@ -1,9 +1,10 @@
 name: Sync clock
 
-# Starts the sync of main into open PRs (infra-sites' bulk-repos.yml, sync-prs on all repos) and the retry of runs lost with
-# their runner (infra-sites' retry-lost-runs.yml) every hour. GitHub's `schedule`
-# is too unreliable for that: in infra-sites it fires a few times a day. So each run starts the sync at once, then waits in
-# the `hourly` environment, whose wait timer holds the second job without using a runner, and starts the next run.
+# Starts the retry of runs lost with their runner (infra-sites' retry-lost-runs.yml) every hour, and the sync of main into
+# open PRs (infra-sites' bulk-repos.yml, sync-prs on all repos) about every 6 hours: each merge restarts the PR's whole CI,
+# so an hourly sync filled the queues (infra-sites#250). GitHub's `schedule` is too unreliable for either: in infra-sites
+# it fires a few times a day. So each run starts what is due at once, then waits in the `hourly` environment, whose wait
+# timer holds the second job without using a runner, and starts the next run.
 #
 # The sync is started with a one-hour token for infra-sites with Actions write, from the token broker (grant `sync-clock`,
 # variable BROKER_URL). This repo holds no App key: without a token from the broker the run fails (the clock itself goes
@@ -43,11 +44,21 @@ jobs:
         env:
           SOURCE: ${{ steps.broker.outputs.source }}
         run: test "$SOURCE" = broker || { echo "::error::the broker gave no token"; exit 1; }
-      - name: Start the sync
+      - name: Start the sync, unless one ran in the last 6 hours
         env:
           GH_TOKEN: ${{ steps.broker.outputs.token }}
           OWNER: ${{ github.repository_owner }}
-        run: gh workflow run bulk-repos.yml -R "$OWNER/infra-sites" --ref main -f task=sync-prs -f apply=true -f repos=all
+        run: |
+          # Asks for the runs instead of going by the hour: this clock drifts and would miss a fixed hour. 5 h 30 min, so a
+          # tick that comes a little early still counts as the sixth. A failed or cancelled run does not count.
+          since=$(date -u -d '330 minutes ago' +%Y-%m-%dT%H:%M:%SZ)
+          recent=$(gh api "repos/$OWNER/infra-sites/actions/workflows/bulk-repos.yml/runs?created=%3E%3D$since&per_page=100" \
+            --jq '[.workflow_runs[] | select(.conclusion | IN("failure", "cancelled", "timed_out", "startup_failure") | not)] | length')
+          if [ "$recent" -gt 0 ]; then
+            echo "Bulk repo actions ran since $since; no sync now."
+            exit 0
+          fi
+          gh workflow run bulk-repos.yml -R "$OWNER/infra-sites" --ref main -f task=sync-prs -f apply=true -f repos=all
       - name: Start the retry of lost runs
         if: ${{ !cancelled() && steps.broker.outputs.source == 'broker' }}   # also when the sync could not start
         env:
