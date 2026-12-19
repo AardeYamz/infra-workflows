@@ -37,7 +37,9 @@ on:
         type: number
         default: 2
       runs-on:
-        description: Runner label. Must have Docker (GitHub-hosted).
+        description: >-
+          Runner label. Must have Docker (GitHub-hosted). Unlike the other workflows, the default ignores the caller's
+          vars.RUNNER, because the self-hosted runners have no Docker.
         type: string
         default: ubuntu-26.04
 

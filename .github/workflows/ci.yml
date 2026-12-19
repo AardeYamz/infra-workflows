@@ -42,8 +42,8 @@ name: CI
 #         tests: >-
 #           [{"name": "unit", "run": "npm test"},
 #            {"name": "snapshot", "install": "npx playwright-core install --with-deps chromium", "run": "node tools/snapshot.js --compare"}]
-# Entry fields: name, run (required); install, node-version, python-version, timeout-minutes (optional; they default to
-# the inputs of the same name). `test` and `tests` can be used together.
+# Entry fields: name, run (required); install, node-version, python-version, node-cache, python-cache,
+# cache-dependency-path, timeout-minutes (optional; they default to the inputs of the same name). `test` and `tests` can be used together.
 #
 # Check names are `ci / <job>` (e.g. `ci / test`, `ci / lint`, `ci / scan`). Leave `test` empty for a repo with no tests.
 #
@@ -170,7 +170,8 @@ on:
       tests:
         description: >-
           JSON list of parallel test jobs: [{"name": "...", "run": "...", "install": "...", "node-version": "...",
-          "python-version": "...", "timeout-minutes": 15}]. Only name and run are required.
+          "python-version": "...", "node-cache": "...", "python-cache": "...", "cache-dependency-path": "...",
+          "timeout-minutes": 15}]. Only name and run are required.
         type: string
         default: ''
       install:
@@ -183,6 +184,22 @@ on:
         default: ''
       python-version:
         description: Python version for the test job. Empty skips Python.
+        type: string
+        default: ''
+      node-cache:
+        description: >-
+          Package manager whose downloads setup-node caches (npm, yarn or pnpm). Empty for none. Needs a lockfile: set
+          cache-dependency-path when it is not in the repo root.
+        type: string
+        default: ''
+      python-cache:
+        description: >-
+          Package manager whose downloads setup-python caches (pip, pipenv or poetry). Empty for none. Needs a requirements
+          or lock file: set cache-dependency-path when it is not found by default.
+        type: string
+        default: ''
+      cache-dependency-path:
+        description: Lockfile or requirements paths (newline-separated, globs allowed) that key node-cache and python-cache.
         type: string
         default: ''
       docs-only-paths:
@@ -766,11 +783,15 @@ jobs:
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ matrix.node-version || inputs.node-version }}
+          cache: ${{ matrix.node-cache || inputs.node-cache }}
+          cache-dependency-path: ${{ matrix.cache-dependency-path || inputs.cache-dependency-path }}
 
       - if: matrix.python-version || inputs.python-version != ''
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: ${{ matrix.python-version || inputs.python-version }}
+          cache: ${{ matrix.python-cache || inputs.python-cache }}
+          cache-dependency-path: ${{ matrix.cache-dependency-path || inputs.cache-dependency-path }}
 
       - name: Install
         if: matrix.install || inputs.install != ''
@@ -799,11 +820,15 @@ jobs:
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ inputs.node-version }}
+          cache: ${{ inputs.node-cache }}
+          cache-dependency-path: ${{ inputs.cache-dependency-path }}
 
       - if: inputs.python-version != ''
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: ${{ inputs.python-version }}
+          cache: ${{ inputs.python-cache }}
+          cache-dependency-path: ${{ inputs.cache-dependency-path }}
 
       - name: Install
         if: inputs.install != ''
