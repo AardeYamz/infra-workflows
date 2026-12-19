@@ -31,12 +31,22 @@ After editing one, run `d2 --layout elk --pad 20 docs/<name>.d2 docs/<name>.svg`
    | `dependency-review` (opt-in, PRs) | vulnerable new packages | a PR adds a package at or above `moderate` |
    | `Branch limit` (PRs) | branch sprawl | the repo has more than 40 branches, the PR's own not counted |
    | `test` / `tests (<name>)` | regressions | the repo's own install and test commands fail |
-   | `gate` | merging half-checked code | any required job failed, was cancelled or was skipped without a reason; this is the one required check |
+   | `gate` | merging half-checked code | any required job failed, was cancelled or was skipped without a reason ([which skips pass](#the-gate)); this is the one required check |
 
    Site repos also build a **PR preview** alongside CI: `preview-build` builds each PR commit once into an artifact `pr-<n>-<sha>` with no secrets, and `preview-deploy` (one lane, holding the deploy secret, running no PR code) deploys the newest build of every open PR and comments the link.
 4. **After CI completes**, `workflow_run` callers run `main`'s copy of their file, never the PR's, with a one-hour App token from the token broker: `branch-limit-comment` lists the branches to delete, `retry` re-runs jobs lost with a self-hosted runner (up to 3 tries, real failures are left alone), and `automerge` merges safe Dependabot bumps whose gate passed.
 5. **Review and merge**: the preview link, the check results and resolved threads. The merge pushes to `main`, which runs CI again (a pins-only merge skips lint and tests).
 6. **On `main`**, deploy, release and `terraform-release` jobs `needs:` the CI job and use secrets in protected environments; `sync-prs-broker` merges `main` into every open, behind PR, which starts step 1 for each.
+
+### The gate
+
+A failed or cancelled job always fails `ci / gate`. The caller's `required` input (space-separated: `diagrams actionlint zizmor gitleaks osv-scanner sast codeql dependency-review branch-limit test tests`) names the jobs that must also succeed; empty means every job the caller turned on. A required job may be skipped only when:
+
+| Skipped job | Passes when |
+|---|---|
+| any enabled one but `codeql` and `dependency-review` | the push is a pins-only merge that passed on its PR |
+| `test`, `tests` | the change is docs-only |
+| `dependency-review`, `branch-limit` | the run is not for a pull request |
 
 ## Outside a change
 
