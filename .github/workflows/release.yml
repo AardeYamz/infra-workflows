@@ -7,7 +7,7 @@ name: Release
 # Which part to bump comes from the merged PR's labels: `release:minor` or `release:major` for more, and `release:skip`
 # releases nothing. With no label it is minor when the merge adds a new workflow file under .github/workflows/, else patch.
 # A manual run (Actions → Release → Run workflow) releases main's head with the bump you pick.
-# Merges that only touch docs or the consumer list release nothing (paths-ignore below), so consumers get no PR for a
+# Merges that only touch docs, LICENSE or the ruleset release nothing (paths-ignore below), so consumers get no PR for a
 # README edit. After adding a consumer, run Bump consumers by hand to pin it to the current release.
 #
 # Tags and releases made with GITHUB_TOKEN start no workflows; hence the explicit dispatch (workflow_dispatch is the one
