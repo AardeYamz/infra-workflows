@@ -269,26 +269,7 @@ jobs:
       - name: Did a diagram file change?
         id: diagrams
         if: inputs.diagrams
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-          CHANGED_ONLY: 'true'
-          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
-          HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
-        run: |
-          lint=true
-          # A new branch's push has an all-zero `before`. The compare API lists at most 300 files: the first line is the count.
-          if [ "$CHANGED_ONLY" = true ] && [[ $BASE =~ [1-9a-f] ]]; then
-            if files=$(gh api "repos/$GITHUB_REPOSITORY/compare/$BASE...$HEAD" --jq '(.files | length), .files[].filename'); then
-              if [ "${files%%$'\n'*}" -lt 300 ] && ! grep -qE '\.(md|d2)$' <<< "$files"; then
-                lint=false
-                echo "No *.md or *.d2 file changed: nothing to lint."
-              fi
-            else
-              echo "Could not list the changed files: linting."
-            fi
-          fi
-          echo "lint=$lint" >> "$GITHUB_OUTPUT"
+        uses: $/diagram-changes
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: inputs.workflow-lint || inputs.zizmor || inputs.d2-check || steps.diagrams.outputs.lint == 'true'
         with:
@@ -515,7 +496,7 @@ jobs:
           BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || '' }}
           LANGUAGES: ${{ inputs.sast-languages }}
         run: |
-          args=(scan --json --quiet -j 2 --exclude node_modules --exclude dist --exclude vendor --exclude '*.min.js'
+          args=(scan --json --quiet -j "$(nproc)" --exclude node_modules --exclude dist --exclude vendor --exclude '*.min.js'
                 --exclude 'public/v*')
           for lang in $LANGUAGES; do
             [ -d "$RUNNER_TEMP/rules/$lang" ] && args+=(--config "$RUNNER_TEMP/rules/$lang")
