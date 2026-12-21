@@ -240,6 +240,7 @@ jobs:
     concurrency:
       group: tofu-state-${{ inputs.directory }}
       cancel-in-progress: false
+      queue: max
     defaults:
       run:
         shell: bash

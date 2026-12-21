@@ -173,6 +173,7 @@ jobs:
       # the write instead of being dropped, and the issue it opens names its own run.
       group: tofu-state-${{ inputs.directory }}
       cancel-in-progress: false
+      queue: max
     defaults:
       run:
         shell: bash
