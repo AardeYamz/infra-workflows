@@ -47,6 +47,8 @@ The whole pipeline a consumer's change goes through, step by step with what each
   zizmor.yml        zizmor settings for this repo
 mermaid-lint/       composite action: action.yml + lint.mjs, fixtures in test/
 d2-lint/            same, for D2
+actionlint/         composite action: actionlint and shellcheck, pinned by SHA-256 (ci.yml, actionlint.yml)
+zizmor/             composite action: zizmor, pinned by SHA-256; SARIF or annotations (ci.yml, zizmor.yml)
 diagram-changes/    composite action: did a *.md or *.d2 file change? (ci.yml, diagram-lint.yml)
 deploy-cloudflare/  composite action: preview-deploy.yml's Cloudflare deploy (installs infra-cf-worker when access-gated)
 deploy-vercel/      same, for Vercel
@@ -152,7 +154,7 @@ The [`release-tags` ruleset](.github/rulesets/release-tags.json) stops a `vX.Y.Z
 
 ## Pinned tool versions
 
-Besides actions (pinned by SHA in each `uses:`). Change the version in the file named, and this table with it.
+Besides actions (pinned by SHA in each `uses:`). Change the version in the file named, and this table with it. The self-hosted runner image (`runner/Dockerfile` in infra-sites) ships most of them at the same versions, so jobs there download nothing: bump it too.
 
 | Tool | Version | Pinned in |
 |---|---|---|
@@ -160,6 +162,9 @@ Besides actions (pinned by SHA in each `uses:`). Change the version in the file 
 | Opengrep | `2.1.0` | [`ci.yml`](.github/workflows/ci.yml) |
 | semgrep-rules | `a5ad1714f00c` | [`ci.yml`](.github/workflows/ci.yml) |
 | osv-scanner | `2.7.1` | [`ci.yml`](.github/workflows/ci.yml) |
+| actionlint | `1.7.12` | [`actionlint`](actionlint/action.yml) |
+| shellcheck | `0.12.0` | [`actionlint`](actionlint/action.yml) |
+| zizmor | `1.33.1` | [`zizmor`](zizmor/action.yml) |
 | Trivy | `0.77.0` | [`trivy-images.yml`](.github/workflows/trivy-images.yml) |
 | ZAP (image digest) | `d0fa70b1d435` | [`zap-baseline.yml`](.github/workflows/zap-baseline.yml) |
 | d2 | `0.11.0` | [`d2-install`](d2-install/action.yml) |
@@ -173,13 +178,13 @@ Besides actions (pinned by SHA in each `uses:`). Change the version in the file 
 
 ## Testing workflows locally
 
-`act -l` over the whole repo stops with `Unknown Property queue`: act does not know `concurrency: queue`, which `release.yml` needs ([nektos/act#6096](https://github.com/nektos/act/pull/6096), still open as of act 0.2.99). Until it does, list and run one file at a time:
+`act -l` over the whole repo stops with `Unknown Property queue`: act does not know `concurrency: queue`, which `release.yml` and some `terraform-*.yml` files need ([nektos/act#6096](https://github.com/nektos/act/pull/6096), still open as of act 0.2.99). Until it does, list and run one file at a time:
 
 ```bash
 for f in .github/workflows/*.yml; do grep -q 'queue: max' "$f" || act -l -W "$f"; done
 ```
 
-`release.yml` cannot be parsed by act at all; `actionlint` covers it.
+act cannot parse the files it skips; `actionlint` covers them.
 
 ## Diagram linters
 

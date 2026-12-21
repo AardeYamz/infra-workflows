@@ -275,41 +275,22 @@ jobs:
         with:
           persist-credentials: false
 
-      # The self-hosted runner image has both tools; elsewhere the action downloads them.
-      - name: Is actionlint installed?
-        id: tools
-        if: inputs.workflow-lint
-        shell: bash
-        run: |
-          if command -v actionlint >/dev/null && command -v shellcheck >/dev/null; then installed=true; else installed=false; fi
-          echo "installed=$installed" >> "$GITHUB_OUTPUT"
+      # `$/` is this repo at the commit of this file, not the caller's checkout, so a change to an action here takes effect
+      # without a SHA bump. The tools are pinned binaries, taken from the self-hosted runner image when it has them. No
+      # third-party action wraps them: the runner downloads every action a job names before its first step, used or not.
       - name: actionlint
-        if: ${{ !cancelled() && steps.tools.outputs.installed == 'true' }}
-        shell: bash
-        run: >-
-          actionlint -pyflakes=
-          -format '{{range $e := .}}::error file={{$e.Filepath}},line={{$e.Line}},col={{$e.Column}}::{{$e.Message}} [{{$e.Kind}}]\n{{end}}'
-      - name: actionlint (download)
-        if: ${{ !cancelled() && steps.tools.outputs.installed == 'false' }}
-        uses: raven-actions/actionlint@b2c081142d48083ced1b35912160cab58b91b816 # v2.3.0
-        with:
-          shellcheck: true
-          pyflakes: false   # installed with pipx, which the self-hosted runner (vars.RUNNER) does not have
-          cache: false
-
+        if: ${{ !cancelled() && inputs.workflow-lint }}
+        uses: $/actionlint
       - name: zizmor
         if: ${{ !cancelled() && inputs.zizmor }}
-        uses: zizmorcore/zizmor-action@1b4550e929643b8b26a62303c6bd64814271a4f1 # v0.9.2
+        uses: $/zizmor
         with:
           advanced-security: ${{ (inputs.zizmor-advanced-security && github.event.repository.visibility == 'public') }}
-          annotations: ${{ !(inputs.zizmor-advanced-security && github.event.repository.visibility == 'public') }}
       # A renamed workflow drops out of a workflow_run list without any error from GitHub.
       - name: workflow_run names
         if: ${{ !cancelled() && inputs.workflow-lint }}
         uses: $/workflow-run-names
 
-      # `$/` is this repo at the commit of this file, not the caller's checkout, so a change to mermaid-lint/ or
-      # d2-lint/ takes effect here without a SHA bump.
       - name: Mermaid diagrams
         if: ${{ !cancelled() && steps.diagrams.outputs.lint == 'true' }}
         uses: $/mermaid-lint
@@ -483,10 +464,16 @@ jobs:
           fi
           chmod +x "$RUNNER_TEMP/opengrep"
           "$RUNNER_TEMP/opengrep" --version
-          git init -q "$RUNNER_TEMP/rules"
-          git -C "$RUNNER_TEMP/rules" fetch -q --depth 1 https://github.com/semgrep/semgrep-rules.git "$RULES_SHA"
-          git -C "$RUNNER_TEMP/rules" checkout -q FETCH_HEAD
-          test "$(git -C "$RUNNER_TEMP/rules" rev-parse HEAD)" = "$RULES_SHA"
+          # The runner image holds the rules in a folder named after their commit.
+          if [ -d "/opt/semgrep-rules/$RULES_SHA" ]; then
+            ln -s "/opt/semgrep-rules/$RULES_SHA" "$RUNNER_TEMP/rules"
+            echo "semgrep-rules ${RULES_SHA:0:12} from the runner image"
+          else
+            git init -q "$RUNNER_TEMP/rules"
+            git -C "$RUNNER_TEMP/rules" fetch -q --depth 1 https://github.com/semgrep/semgrep-rules.git "$RULES_SHA"
+            git -C "$RUNNER_TEMP/rules" checkout -q FETCH_HEAD
+            test "$(git -C "$RUNNER_TEMP/rules" rev-parse HEAD)" = "$RULES_SHA"
+          fi
 
       - name: Scan the code
         id: sast
@@ -731,7 +718,8 @@ jobs:
           echo "Only version pins changed, and these files passed $workflow on the pull request: nothing to repeat."
           echo "pin_only=true" >> "$GITHUB_OUTPUT"
 
-      - id: diff
+      - name: Does it change more than docs?
+        id: diff
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -742,7 +730,9 @@ jobs:
           if test "$PIN_ONLY" = true; then echo "code=false" >> "$GITHUB_OUTPUT"; exit 0; fi
           if test -z "$PR"; then echo "code=true" >> "$GITHUB_OUTPUT"; echo "not a pull request: test"; exit 0; fi
           # --paginate: a PR can change more than one page (30) of files. A failed call must fail the job, not skip the tests.
-          files=$(gh api --paginate "repos/$GH_REPO/pulls/$PR/files" --jq '.[].filename')
+          # A rename counts under both names: code moved into docs/ still needs the tests.
+          files=$(gh api --paginate "repos/$GH_REPO/pulls/$PR/files" --jq '.[] | .filename, .previous_filename // empty')
+          set -f   # the patterns are for `case` below, not for files in the working directory
           code=false
           while IFS= read -r f; do
             test -n "$f" || continue
