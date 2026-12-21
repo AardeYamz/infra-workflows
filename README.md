@@ -47,6 +47,7 @@ The whole pipeline a consumer's change goes through, step by step with what each
   zizmor.yml        zizmor settings for this repo
 mermaid-lint/       composite action: action.yml + lint.mjs, fixtures in test/
 d2-lint/            same, for D2
+iac-cli/            composite action: Terraform and OpenTofu, from the runner image or downloaded (terraform-*.yml)
 actionlint/         composite action: actionlint and shellcheck, pinned by SHA-256 (ci.yml, actionlint.yml)
 zizmor/             composite action: zizmor, pinned by SHA-256; SARIF or annotations (ci.yml, zizmor.yml)
 diagram-changes/    composite action: did a *.md or *.d2 file change? (ci.yml, diagram-lint.yml)

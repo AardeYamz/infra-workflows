@@ -122,10 +122,9 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: opentofu/setup-opentofu@a1320f892987e89d278cc92dc5adc984fb93aca4 # v2.0.2
+      - uses: $/iac-cli
         with:
-          tofu_version: ${{ inputs.tofu-version }}
-          tofu_wrapper: false
+          tofu-version: ${{ inputs.tofu-version }}
 
       - name: Get a token for the repo variables
         if: inputs.broker-url != ''
@@ -297,10 +296,9 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: opentofu/setup-opentofu@a1320f892987e89d278cc92dc5adc984fb93aca4 # v2.0.2
+      - uses: $/iac-cli
         with:
-          tofu_version: ${{ inputs.tofu-version }}
-          tofu_wrapper: false
+          tofu-version: ${{ inputs.tofu-version }}
 
       - name: Get a token for the repo variables
         if: inputs.broker-url != ''
