@@ -14,6 +14,9 @@ jq -cn '$ARGS.positional' --args -- "$@" >> "$LOG_ARGS"
 cat >> "$LOG_STDIN"
 case "${@: -1}" in
   *audience=*) [ -z "$FAIL_OIDC" ] || exit 22; printf '%s' "$OIDC" ;;
+  */logs)  # LOG_CODE: the HTTP status; JOB_LOG: the job's log
+    while [ $# -gt 0 ]; do [ "$1" != -o ] || printf '%s' "${JOB_LOG:-}" > "$2"; shift; done
+    printf '%s' "$LOG_CODE" ;;
   *) [ -z "$FAIL_BROKER" ] || exit 22; printf '%s' "$BROKER" ;;
 esac
 """
@@ -21,6 +24,8 @@ GH = r"""#!/usr/bin/env bash
 jq -cn '$ARGS.positional' --args -- "token=$GH_TOKEN" "$@" >> "$LOG_ARGS"
 case "$*" in
   *"--jq .run_attempt") echo "$CURRENT" ;;
+  *"/attempts/"*"/jobs?"*) echo "${FAILED_JOBS:-}" ;;
+  *"/annotations "*) [ -z "${NOTES_EXIT:-}" ] || exit "$NOTES_EXIT"; echo "${NOTES:-}" ;;
   *contents*) exit "${CONTENTS_EXIT:-0}" ;;
   *) exit "${POST_EXIT:-0}" ;;
 esac
@@ -102,9 +107,9 @@ class RetryBrokerTest(BrokerTest):
 class RetryCheckTest(BrokerTest):
     """retry-check, the wait-and-decide action that retry-failed.yml and retry-broker.yml share."""
 
-    def check(self, current="1", only_infra="true"):
+    def check(self, current="1", only_infra="true", **env):
         return self.run_fake(action_script("retry-check"), GH_TOKEN="own", GH_REPO="o/r", RUN_ID="7", ATTEMPT="1", NAME="CI",
-                             MAX="3", DELAY="0", MAX_DELAY="0", ONLY_INFRA=only_infra, CURRENT=current)
+                             MAX="3", DELAY="0", MAX_DELAY="0", ONLY_INFRA=only_infra, CURRENT=current, **env)
 
     def test_leaves_a_newer_attempt_alone(self):
         r = self.check(current="2")
@@ -119,6 +124,29 @@ class RetryCheckTest(BrokerTest):
         r = self.check()
         self.assertEqual((r.returncode, r.read["GITHUB_OUTPUT"]), (0, "rerun=false\n"), r.stderr)
         self.assertTrue(all(c[0] == "token=own" for c in r.calls))
+
+    def test_which_failed_jobs_count_as_lost(self):
+        shutdown = "step 1\nThe runner has received a shutdown signal.\n"
+        contact = "The self-hosted runner lost communication with the server."
+        denied = {"NOTES_EXIT": "1"}  # a private repo: annotations answer 403
+        for name, env, lost in (
+                ("no log", {"LOG_CODE": "404", **denied}, True),
+                ("expired log", {"LOG_CODE": "410", **denied}, True),
+                ("shut down mid-job", {"LOG_CODE": "200", "JOB_LOG": shutdown, **denied}, True),
+                ("annotation only", {"LOG_CODE": "500", "NOTES": contact}, True),
+                ("a real failure", {"LOG_CODE": "200", "JOB_LOG": "\x1b[31mtests failed\n", **denied}, False),
+                ("a real failure, public repo", {"LOG_CODE": "200", "NOTES": "Process completed with exit code 1."}, False),
+                ("unreadable log", {"LOG_CODE": "502", **denied}, False)):
+            with self.subTest(name):
+                r = self.check(FAILED_JOBS="11", **env)
+                self.assertEqual((r.returncode, r.read["GITHUB_OUTPUT"]), (0, f"rerun={str(lost).lower()}\n"), r.stderr)
+                self.assertEqual("::warning::" in r.stdout, env["LOG_CODE"].startswith("5"))
+                self.assertNotIn("own", r.read["LOG_ARGS"].replace("token=own", ""))
+
+    def test_one_lost_job_among_several_is_enough(self):
+        r = self.check(FAILED_JOBS="11\n12", LOG_CODE="404", NOTES_EXIT="1")
+        self.assertEqual(r.read["GITHUB_OUTPUT"], "rerun=true\n")
+        self.assertIn("2 job(s)", r.stdout)
 
 
 class PreviewDispatchBrokerTest(BrokerTest):
