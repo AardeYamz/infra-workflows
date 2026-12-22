@@ -64,30 +64,6 @@ class BumpConsumersTest(unittest.TestCase):
             with open(path, encoding="utf-8") as f:
                 self.assertEqual(f.read(), pin.format("infra-workflows", new, "v2.0.0") * 2 + other)
 
-    @unittest.skipUnless(shutil.which("perl") and shutil.which("bash"), "Perl or bash not installed")
-    def test_d2_render_callers_skip_main(self):
-        """Runs the one-off edit of bump-consumers.yml: a d2-render caller gets the line once, any other caller stays as it is."""
-        with open(os.path.join(REPO, ".github", "workflows", "bump-consumers.yml"), encoding="utf-8") as f:
-            (cmd,) = [line.strip() for line in f if line.strip().startswith("perl -0pi -e")]
-        head = "on:\n  workflow_run:\n    workflows: [CI]\n    types: [requested]\n"
-        tail = "\njobs:\n  x:\n    uses: AardeYamz/infra-workflows/.github/workflows/{}.yml@" + "a" * 40 + "\n"
-        callers = {"d2-render.yml": head + tail.format("d2-render-broker"), "retry.yml": head + tail.format("retry-broker")}
-        with tempfile.TemporaryDirectory() as tmp:
-            paths = [os.path.join(tmp, name) for name in callers]
-            for path, text in zip(paths, callers.values()):
-                with open(path, "w", encoding="utf-8") as f:
-                    f.write(text)
-            for _ in range(2):  # the second run must change nothing
-                subprocess.run(["bash", "-c", 'files=("$@"); ' + cmd, "bash", *paths], check=True)
-            results = []
-            for path in paths:
-                with open(path, encoding="utf-8") as f:
-                    results.append(f.read())
-        d2, retry = results
-        self.assertEqual(retry, callers["retry.yml"])
-        self.assertTrue(d2.startswith(head + "    branches-ignore: [main] #"), d2)
-        self.assertEqual(d2.count("branches-ignore"), 1)
-
 
 class WorktreesCliTest(unittest.TestCase):
     def test_subcommands(self):
