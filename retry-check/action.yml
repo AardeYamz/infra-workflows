@@ -53,21 +53,33 @@ runs:
         current=$(gh api "repos/$GH_REPO/actions/runs/$RUN_ID" --jq .run_attempt)
         if [ "$current" != "$ATTEMPT" ]; then echo "run is already on attempt $current; nothing to do"; echo "rerun=false" >> "$GITHUB_OUTPUT"; exit 0; fi
         if [ "$ONLY_INFRA" != true ]; then echo "rerun=true" >> "$GITHUB_OUTPUT"; exit 0; fi
-        # A job is a check run with the same id. A runner that lost contact leaves an annotation and no log; one that was
-        # shut down mid-job only says so at the end of the job's log (its annotation is just "The operation was canceled").
-        lost=$(gh api --paginate "repos/$GH_REPO/actions/runs/$RUN_ID/attempts/$ATTEMPT/jobs?per_page=100" \
-            --jq '.jobs[] | select(.conclusion == "failure") | .id' |
-          while read -r id; do
-            gh api "repos/$GH_REPO/check-runs/$id/annotations" --jq '.[].message' || true
-            # curl, not gh api: gh refuses to print a log that holds terminal escape sequences.
-            # The token goes to curl through stdin, never its arguments (a process list shows those).
-            printf 'header = "Authorization: Bearer %s"\n' "$GH_TOKEN" |
-              curl -fsSL --proto =https -K - "https://api.github.com/repos/$GH_REPO/actions/jobs/$id/logs" 2>/dev/null | tail -n 50 || true
-          done | grep -Eci 'runner has received a shutdown signal|lost communication with the server|was not acquired by runner' || true)
+        # A runner that was shut down mid-job says so at the end of the job's log. One that lost contact leaves no log at all
+        # (404 or 410), only an annotation, which a private repo's token cannot read without checks: read (403).
+        signs='runner has received a shutdown signal|lost communication with the server|was not acquired by runner'
+        jobs=$(gh api --paginate "repos/$GH_REPO/actions/runs/$RUN_ID/attempts/$ATTEMPT/jobs?per_page=100" \
+          --jq '.jobs[] | select(.conclusion == "failure") | .id')
+        log=$(mktemp)
+        lost=0
+        for id in $jobs; do
+          # curl, not gh api: gh refuses to print a log that holds terminal escape sequences.
+          # The token goes to curl through stdin, never its arguments (a process list shows those).
+          code=$(printf 'header = "Authorization: Bearer %s"\n' "$GH_TOKEN" |
+            curl -sSL --proto =https --max-time 60 --retry 2 -K - -o "$log" -w '%{http_code}' \
+              "https://api.github.com/repos/$GH_REPO/actions/jobs/$id/logs") || true
+          case "$code" in
+            200) if grep -Eqi "$signs" <<< "$(tail -n 50 "$log" | tr -d '\0')"; then lost=$((lost + 1)); continue; fi ;;
+            404 | 410) echo "job $id left no log (HTTP $code): its runner was lost"; lost=$((lost + 1)); continue ;;
+            *) echo "::warning::Could not read the log of job $id (HTTP ${code:-none})." ;;
+          esac
+          # A job is a check run with the same id.
+          if notes=$(gh api "repos/$GH_REPO/check-runs/$id/annotations" --jq '.[].message' 2>/dev/null) &&
+            grep -Eqi "$signs" <<< "$notes"; then lost=$((lost + 1)); fi
+        done
+        rm -f "$log"
         if [ "$lost" = 0 ]; then
           echo "$NAME (run $RUN_ID) failed, but no job was lost with its runner; not re-running"
           echo "rerun=false" >> "$GITHUB_OUTPUT"
         else
-          echo "$NAME (run $RUN_ID): $lost sign(s) of a lost runner"
+          echo "$NAME (run $RUN_ID): $lost job(s) lost with their runner"
           echo "rerun=true" >> "$GITHUB_OUTPUT"
         fi

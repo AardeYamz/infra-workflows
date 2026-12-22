@@ -31,22 +31,5 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # The self-hosted runner image has both tools; elsewhere the action downloads them.
-      - name: Is actionlint installed?
-        id: tools
-        shell: bash
-        run: |
-          if command -v actionlint >/dev/null && command -v shellcheck >/dev/null; then installed=true; else installed=false; fi
-          echo "installed=$installed" >> "$GITHUB_OUTPUT"
-      - name: actionlint
-        if: steps.tools.outputs.installed == 'true'
-        shell: bash
-        run: >-
-          actionlint -pyflakes=
-          -format '{{range $e := .}}::error file={{$e.Filepath}},line={{$e.Line}},col={{$e.Column}}::{{$e.Message}} [{{$e.Kind}}]\n{{end}}'
-      - uses: raven-actions/actionlint@b2c081142d48083ced1b35912160cab58b91b816 # v2.3.0
-        if: steps.tools.outputs.installed != 'true'
-        with:
-          shellcheck: true
-          pyflakes: false   # installed with pipx, which the self-hosted runner (vars.RUNNER) does not have
-          cache: false
+      # `$/` is this repo at the commit of this file, not the caller's checkout.
+      - uses: $/actionlint

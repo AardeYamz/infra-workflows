@@ -11,7 +11,7 @@ paths:
       - 'SC[0-9]+:info:'
       # actionlint 1.7.12 does not know `$/` (this repo at the running commit), which several workflows need: `./` would
       # mean the caller's checkout.
-      - 'specifying action "\$/(deploy-cloudflare|deploy-vercel|diagram-changes|broker-token|pr-sync|branch-limit|retry-check|preview-index|tofu-fallback|d2-render|d2-install|d2-check|d2-lint|mermaid-lint|version-bump-(cargo|npm|python)|workflow-run-names)" in invalid format'
+      - 'specifying action "\$/(deploy-cloudflare|deploy-vercel|diagram-changes|broker-token|pr-sync|branch-limit|retry-check|preview-index|tofu-fallback|tofu-env|iac-cli|d2-render|d2-install|d2-check|d2-lint|mermaid-lint|pin-only|actionlint|zizmor|version-bump-(cargo|npm|python)|workflow-run-names)" in invalid format'
       # actionlint 1.7.12 also predates `concurrency.queue` (GitHub, May 2026), which release.yml needs so that a third
-      # quick merge cannot cancel the pending release run, and terraform-plan.yml so that a plan cannot cancel a pending apply. Drop this when actionlint learns the key.
+      # quick merge cannot cancel the pending release run, and the terraform-*.yml jobs that share the state's group so that none cancels a pending apply. Drop this when actionlint learns the key.
       - 'unexpected key "queue" for "concurrency" section'

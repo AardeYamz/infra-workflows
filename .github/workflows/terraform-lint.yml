@@ -13,7 +13,7 @@ on:
       terraform-version:
         description: Terraform version. Keep it the same as the workspace's.
         type: string
-        default: 1.17.2
+        default: 1.17.3
       runs-on:
         description: Runner label. Empty means the caller's vars.RUNNER, else ubuntu-26.04.
         type: string
@@ -21,7 +21,7 @@ on:
       tofu-version:
         description: OpenTofu version.
         type: string
-        default: 1.13.11
+        default: 1.13.12
 
 permissions:
   contents: read
@@ -42,10 +42,9 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+      - uses: $/iac-cli
         with:
-          terraform_version: ${{ inputs.terraform-version }}
-          terraform_wrapper: false
+          terraform-version: ${{ inputs.terraform-version }}
 
       - name: Format check
         run: terraform fmt -check -recursive -diff
@@ -71,10 +70,9 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: opentofu/setup-opentofu@a1320f892987e89d278cc92dc5adc984fb93aca4 # v2.0.2
+      - uses: $/iac-cli
         with:
-          tofu_version: ${{ inputs.tofu-version }}
-          tofu_wrapper: false
+          tofu-version: ${{ inputs.tofu-version }}
 
       - uses: $/tofu-fallback
         with:

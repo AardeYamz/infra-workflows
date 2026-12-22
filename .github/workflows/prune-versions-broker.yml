@@ -1,8 +1,8 @@
 name: Prune versions (broker)
 
-# As prune-versions.yml, with tokens from the token broker (AardeYamz/infra-token-broker) instead of the App key: grant
+# Deletes old versions in a PR or as tags, with tokens from the token broker (AardeYamz/infra-token-broker) instead of the App key: grant
 # `theme-consumers` reads the consumers, `prune-pr` opens the PR on the caller. It runs no code from any repo it reads.
-# Without a token from the broker it fails before deleting anything. Keep the other steps in step with prune-versions.yml.
+# Without a token from the broker it fails before deleting anything.
 #
 # Caller (from workflow_dispatch on main):
 #   prune:
@@ -205,7 +205,7 @@ jobs:
         run: test "$SOURCE" = broker || { echo "::error::the broker gave no token"; exit 1; }
 
       - if: inputs.dir != '' && steps.folders.outputs.gone != '' && !inputs.dry-run
-        uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1 # v8.1.3
+        uses: peter-evans/create-pull-request@197560e40247a4a511e4a792e6dbcfbcabd37b03 # v8.1.4
         with:
           token: ${{ steps.write.outputs.token }}
           branch: ${{ inputs.branch }}

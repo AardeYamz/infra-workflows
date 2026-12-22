@@ -116,7 +116,7 @@ jq -cn '$ARGS.positional' --args -- npx "$@" ${CLOUDFLARE_API_TOKEN:+"token=$CLO
 def action_script(action):
     """The script of a composite action's one `run:` step."""
     with open(os.path.join(WORKFLOWS, "..", "..", action, "action.yml"), encoding="utf-8") as f:
-        found = re.findall(r"^      run: \|\n((?:        .*\n)+)", f.read(), re.M)
+        found = re.findall(r"^      run: \|(?: #.*)?\n((?:        .*\n)+)", f.read(), re.M)
     assert len(found) == 1, f"{action}: expected one run block, found {len(found)}"
     return textwrap.dedent(found[0])
 
@@ -270,8 +270,9 @@ class CommentBeforeMergeTest(StepTest):
         self.assertIn("        continue-on-error: true\n", step(self.workflow, "Comment that the jobs passed"))
 
 
-class BumpMergeTest(StepTest):
-    workflow = "bump-repos.yml"
+class BumpConsumersMergeTest(StepTest):
+    """bump-consumers.yml carries its own copy of the wait loop."""
+    workflow = "bump-consumers.yml"
 
     def merge(self, *conclusions, **fake):
         runs = [{"workflow_id": i, "event": "pull_request", "run_number": 1, "run_attempt": 3, "name": f"W{i}", "conclusion": c,
@@ -334,11 +335,6 @@ class BumpMergeTest(StepTest):
         r, comments, merges = self.merge("success", "cancelled")
         self.assertEqual((r.returncode, comments, merges), (1, [], []))
         self.assertIn("::error::", r.stdout)
-
-
-class BumpConsumersMergeTest(BumpMergeTest):
-    """bump-consumers.yml carries its own copy of the wait loop."""
-    workflow = "bump-consumers.yml"
 
 
 class SyncClockTest(StepTest):
@@ -700,14 +696,14 @@ class GateTest(StepTest):
     def gate(self, gitleaks_enabled, gitleaks_result):
         env = {f"ENABLED_{j}": "false" for j in self.JOBS}
         env.update({f"RESULT_{j}": "skipped" for j in self.JOBS}, RESULT_CHANGES="skipped", REQUIRED="", EVENT="pull_request",
-                   CODE="", PIN_ONLY="", ENABLED_GITLEAKS=gitleaks_enabled, RESULT_GITLEAKS=gitleaks_result)
+                   CODE="", ENABLED_GITLEAKS=gitleaks_enabled, RESULT_GITLEAKS=gitleaks_result)
         return self.run_step("Every required job succeeded", **env).returncode
 
     def gate_with(self, **env):
         """The gate's exit code with every job off and skipped, then `env` applied on top."""
         base = {f"ENABLED_{j}": "false" for j in self.JOBS}
         base.update({f"RESULT_{j}": "skipped" for j in self.JOBS}, RESULT_CHANGES="skipped", REQUIRED="", EVENT="pull_request",
-                    CODE="", PIN_ONLY="")
+                    CODE="")
         base.update(env)
         return self.run_step("Every required job succeeded", **base).returncode
 
@@ -745,7 +741,7 @@ class GateTest(StepTest):
     def test_an_added_vulnerability_blocks(self):
         env = {f"ENABLED_{j}": "false" for j in self.JOBS}
         env.update({f"RESULT_{j}": "skipped" for j in self.JOBS}, RESULT_CHANGES="skipped", REQUIRED="", EVENT="pull_request",
-                   CODE="", PIN_ONLY="", ENABLED_OSV_SCANNER="true", RESULT_OSV_SCANNER="failure")
+                   CODE="", ENABLED_OSV_SCANNER="true", RESULT_OSV_SCANNER="failure")
         self.assertEqual(self.run_step("Every required job succeeded", **env).returncode, 1)
         env["RESULT_OSV_SCANNER"] = "success"
         self.assertEqual(self.run_step("Every required job succeeded", **env).returncode, 0)

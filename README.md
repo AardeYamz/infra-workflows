@@ -47,11 +47,17 @@ The whole pipeline a consumer's change goes through, step by step with what each
   zizmor.yml        zizmor settings for this repo
 mermaid-lint/       composite action: action.yml + lint.mjs, fixtures in test/
 d2-lint/            same, for D2
+iac-cli/            composite action: Terraform and OpenTofu, from the runner image or downloaded (terraform-*.yml)
+tofu-env/           composite action: state encryption, mount and token checks, identity token (terraform-*.yml)
+actionlint/         composite action: actionlint and shellcheck, pinned by SHA-256 (ci.yml, actionlint.yml)
+zizmor/             composite action: zizmor, pinned by SHA-256; SARIF or annotations (ci.yml, zizmor.yml)
 diagram-changes/    composite action: did a *.md or *.d2 file change? (ci.yml, diagram-lint.yml)
+pin-only/           composite action: was this push a tested merge of version pins only? (ci.yml)
 deploy-cloudflare/  composite action: preview-deploy.yml's Cloudflare deploy (installs infra-cf-worker when access-gated)
 deploy-vercel/      same, for Vercel
 preview-index/      composite action: preview-deploy.yml's page listing the open PRs' previews
 theme-fetch/        theme.js: fetches and bumps a repo's pinned yl-theme files (one file, no dependencies)
+playback-lib/       lib.mjs: browser test helpers shared by the yl-timeline and yl-trips playback suites (downloaded at a pinned commit)
 version-bump/       the language-independent version rule: version.sh checks, bumps and tags (version-bump-broker.yml)
 version-bump-cargo/ composite action: version-bump/ for Cargo.toml and Cargo.lock
 version-bump-npm/   same, for package.json and package-lock.json
@@ -97,11 +103,9 @@ Every one also takes `runs-on` (default: the caller's `vars.RUNNER`, else `ubunt
 | [`retry-broker.yml`](.github/workflows/retry-broker.yml) | `broker-url`, `max-attempts` (3), `delay-seconds`, `max-delay-seconds`, `only-infra` (true), `check` (true), `runs-on` (`ubuntu-26.04`) | `actions: write`, `id-token: write` | The whole retry in one job: waits and decides as `retry-failed.yml` does (the shared [`retry-check`](retry-check/action.yml) action), then re-runs the failed jobs with a one-hour App token from a token broker ([`broker-token`](broker-token/action.yml)), or `GITHUB_TOKEN` when it gives none, so the re-run's end starts `workflow_run` workflows. The caller's retry workflow is this one job. `check: false` keeps the older shape, where a `retry-failed.yml` job with `rerun: false` decides first. Each caller also needs the repo variable `BROKER_URL` and its repo in the broker's policy |
 | [`sync-prs-broker.yml`](.github/workflows/sync-prs-broker.yml) | `broker-url`, `ci-owned-paths` | `contents: read`, `id-token: write` | After a push to `main`, merges it into the caller's open, behind PRs at once, as the App, with a broker token (grant `sync`) and the [`pr-sync`](pr-sync/action.yml) action (`repos.py sync-prs` for that repo only). Without a broker token it does nothing and the 6-hourly sync covers it |
 | [`sync-prs.yml`](.github/workflows/sync-prs.yml) | `base` (`main`), `ci-owned-paths`, `dispatch-workflows`, `dispatch-on-base` | `contents: write`, `pull-requests: write`, `actions: write` | **Deprecated, no callers; kept for later use.** infra-sites merges the default branch into PRs a few times a day instead (`repos.py sync-prs`). Merges the base into each open, behind, same-repo PR; comments on conflicts; skips Dependabot PRs and merges that would change `.github/workflows/**`; can re-run workflows on each updated branch or once on the base |
-| [`bump-repos.yml`](.github/workflows/bump-repos.yml) | `repos`, `branch`, `title`, `cmd`, `paths`, `env`, `auto-merge` (`false`), `merge-method` (`squash`), `merge-timeout-minutes` (`60`), `app-client-id` (secret `app-private-key`; both required) | Opens one PR per listed repo that runs a bump command there (repin shared workflows, pin the newest theme), on one fixed branch each; with `auto-merge`, merges each PR once all its head commit's workflow runs pass, commenting on it first with the runs that passed (needs Actions read). Used by this repo's `bump-consumers.yml` (auto-merge on) and yl-theme |
 | [`vercel-deploy-budget.yml`](.github/workflows/vercel-deploy-budget.yml) | `team-id` (or secret `vercel-team-id`; one is required), `project-ids`, `limit` (100), `warn-at` (80), `fail-at` (100), `window-hours` (24); secret `vercel-token` | `contents: read` | Counts Vercel deployments in a rolling window against the plan's cap, with a summary of the busiest hours, projects and branches; warns at `warn-at`, fails at `fail-at`. The caller owns the schedule |
-| [`prune-versions.yml`](.github/workflows/prune-versions.yml) | `keep` (`3`), `dir`, `index`, `tags`, `pattern` (`^v[0-9]`), `consumers`, `owner`, `branch`, `dry-run`, `app-client-id` (secret `app-private-key`; both required) | `contents: write`, `pull-requests: write` | Deletes old versions: version folders (and their `index` entries) in a PR, and/or version tags. Keeps the newest `keep` plus any version a `consumers` repo still mentions on its default branch or an open PR; a consumer it cannot read fails the run. Used by yl-theme |
-| [`bump-repos-broker.yml`](.github/workflows/bump-repos-broker.yml) | `repos`, `broker-url`, `grant`, `branch`, `title`, `body`, `cmd`, `paths`, `env` | `id-token: write` | `bump-repos.yml` with broker tokens, for private callers; the bump command runs in a job with no token or identity. No auto-merge |
-| [`prune-versions-broker.yml`](.github/workflows/prune-versions-broker.yml) | as `prune-versions.yml`, with `broker-url` for `app-client-id` and `owner` | `contents: write`, `pull-requests: write`, `id-token: write` | `prune-versions.yml` with broker tokens (grants `theme-consumers`, `prune-pr`) |
+| [`bump-repos-broker.yml`](.github/workflows/bump-repos-broker.yml) | `repos`, `broker-url`, `grant`, `branch`, `title`, `body`, `cmd`, `paths`, `env` | `id-token: write` | Opens one PR per listed repo that runs a bump command there, with broker tokens, for private callers; the bump command runs in a job with no token or identity. No auto-merge |
+| [`prune-versions-broker.yml`](.github/workflows/prune-versions-broker.yml) | `keep` (`3`), `dir`, `index`, `tags`, `pattern` (`^v[0-9]`), `consumers`, `broker-url`, `branch`, `dry-run`, `runs-on` | `contents: write`, `pull-requests: write`, `id-token: write` | Deletes old versions in a PR and/or as tags, with broker tokens (grants `theme-consumers`, `prune-pr`) |
 | [`dependabot-auto-merge.yml`](.github/workflows/dependabot-auto-merge.yml) | `merge-method` (`squash`), `required-workflow`, `wait-for-preview` (`false`), `timeout-minutes` (`30`) | `contents: write`, `pull-requests: write` | Merges Dependabot's patch/minor and dev-only major PRs; comments on the PR that the jobs passed, merges, then updates the comment with what was updated, the commit tested and the run. Call it from CI on `pull_request` with `needs:` on the CI job. The older `required-workflow` polling mode holds a runner while it waits ([#10](https://github.com/AardeYamz/infra-workflows/issues/10)) |
 | [`automerge-broker.yml`](.github/workflows/automerge-broker.yml) | `broker-url`, `merge-method` (`squash`), `fallback-dispatch` | `contents: write`, `pull-requests: write`, `actions: write`, `id-token: write` | Called from a `workflow_run` (CI completed) caller: merges a safe, verified Dependabot PR whose head CI passed on, as the App with a broker token (grant `merge`), so the push to main starts CI and deploys by itself. Without a broker token it merges with `GITHUB_TOKEN` and dispatches `fallback-dispatch`. Replaces `dependabot-auto-merge` plus `dispatch-after-merge` |
 | [`branch-limit.yml`](.github/workflows/branch-limit.yml) | `max-branches` (`40`), `comment` (`true`) | `contents: read`, `pull-requests: write` | A second job of the caller's CI workflow, so only it gets `pull-requests: write`. Required check on every PR (`branch-limit / Branch limit`): fails while the repo has more than `max-branches` branches, not counting the PR's own branch (it goes when the PR merges). With `comment`, comments as github-actions[bot] how many over, listing the branches whose PRs are merged or closed and the command to delete them. Deletes nothing |
@@ -151,7 +155,7 @@ The [`release-tags` ruleset](.github/rulesets/release-tags.json) stops a `vX.Y.Z
 
 ## Pinned tool versions
 
-Besides actions (pinned by SHA in each `uses:`). Change the version in the file named, and this table with it.
+Besides actions (pinned by SHA in each `uses:`). Change the version in the file named, and this table with it. The self-hosted runner image (`runner/Dockerfile` in infra-sites) ships most of them at the same versions, so jobs there download nothing: bump it too.
 
 | Tool | Version | Pinned in |
 |---|---|---|
@@ -159,6 +163,9 @@ Besides actions (pinned by SHA in each `uses:`). Change the version in the file 
 | Opengrep | `2.1.0` | [`ci.yml`](.github/workflows/ci.yml) |
 | semgrep-rules | `a5ad1714f00c` | [`ci.yml`](.github/workflows/ci.yml) |
 | osv-scanner | `2.7.1` | [`ci.yml`](.github/workflows/ci.yml) |
+| actionlint | `1.7.12` | [`actionlint`](actionlint/action.yml) |
+| shellcheck | `0.12.0` | [`actionlint`](actionlint/action.yml) |
+| zizmor | `1.33.1` | [`zizmor`](zizmor/action.yml) |
 | Trivy | `0.77.0` | [`trivy-images.yml`](.github/workflows/trivy-images.yml) |
 | ZAP (image digest) | `d0fa70b1d435` | [`zap-baseline.yml`](.github/workflows/zap-baseline.yml) |
 | d2 | `0.11.0` | [`d2-install`](d2-install/action.yml) |
@@ -167,18 +174,18 @@ Besides actions (pinned by SHA in each `uses:`). Change the version in the file 
 | jsdom | `^31.3.0` | [`mermaid-lint`](mermaid-lint/package.json) |
 | Wrangler | `4.169.1` | [`deploy-cloudflare`](deploy-cloudflare/action.yml) |
 | Vercel CLI | `68.0.0` | [`deploy-vercel`](deploy-vercel/action.yml) |
-| Terraform (default) | `1.17.2` | [`terraform-*.yml`](.github/workflows) (`terraform-version` inputs) |
-| OpenTofu (default) | `1.13.11` | [`terraform-*.yml`](.github/workflows) (`tofu-version` inputs) |
+| Terraform (default) | `1.17.3` | [`terraform-*.yml`](.github/workflows) (`terraform-version` inputs) |
+| OpenTofu (default) | `1.13.12` | [`terraform-*.yml`](.github/workflows) (`tofu-version` inputs) |
 
 ## Testing workflows locally
 
-`act -l` over the whole repo stops with `Unknown Property queue`: act does not know `concurrency: queue`, which `release.yml` needs ([nektos/act#6096](https://github.com/nektos/act/pull/6096), still open as of act 0.2.99). Until it does, list and run one file at a time:
+`act -l` over the whole repo stops with `Unknown Property queue`: act does not know `concurrency: queue`, which `release.yml` and some `terraform-*.yml` files need ([nektos/act#6096](https://github.com/nektos/act/pull/6096), still open as of act 0.2.99). Until it does, list and run one file at a time:
 
 ```bash
 for f in .github/workflows/*.yml; do grep -q 'queue: max' "$f" || act -l -W "$f"; done
 ```
 
-`release.yml` cannot be parsed by act at all; `actionlint` covers it.
+act cannot parse the files it skips; `actionlint` covers them.
 
 ## Diagram linters
 
@@ -219,7 +226,7 @@ npm ci --prefix ../infra-workflows/d2-lint && node ../infra-workflows/d2-lint/li
 | [lam-yan-lik](https://github.com/AardeYamz/lam-yan-lik) | automerge-broker, preview-build, preview-deploy, preview-dispatch-broker, retry-broker, zap-baseline |
 | [scripts-cbcogb](https://github.com/AardeYamz/scripts-cbcogb) | dependabot-auto-merge, retry-failed |
 
-Repo settings that workflow YAML can't set (currently "Always suggest updating pull request branches", and the `no-sync` label) live in [`.github/repo-settings.json`](.github/repo-settings.json). Run `scripts/apply-repo-settings.sh` after changing it or adding a consumer; it patches this repo and every repo in dev-repos `repos.json` with your own `gh` login (admin needed), or just the repos you pass as arguments.
+Repo settings that workflow YAML can't set (currently "Always suggest updating pull request branches", the `no-sync` label, and on public repos approval for every external contributor's fork-PR workflow runs) live in [`.github/repo-settings.json`](.github/repo-settings.json). Run `scripts/apply-repo-settings.sh` after changing it or adding a consumer; it patches this repo and every repo in dev-repos `repos.json` with your own `gh` login (admin needed), or just the repos you pass as arguments.
 
 When a linter changes, bump the SHA `diagram-lint.yml` pins it to in a follow-up PR, so the next release carries it.
 

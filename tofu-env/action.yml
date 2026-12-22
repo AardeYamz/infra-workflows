@@ -1,0 +1,84 @@
+name: Prepare OpenTofu's state
+description: >-
+  What a job that works on the fallback's state needs first: stops unless the state folder is mounted and, with a token
+  broker, unless there is a token that can read other repos' variables; sets TF_ENCRYPTION for the later steps; and puts
+  GitHub's OIDC token in the variable a provider reads it from.
+
+inputs:
+  passphrase:
+    description: State and plan encryption passphrase.
+    required: true
+  encryption:
+    description: >-
+      enforced (state and plan must be encrypted), migrate (also reads unencrypted state, HCP's copy) or state (state only,
+      without plans).
+    default: enforced
+  state-directory:
+    description: Folder on the runner that holds the state. Set, it must be a mount point.
+    default: ''
+  broker-url:
+    description: Token broker address, when the job asked it for a token.
+    default: ''
+  broker-source:
+    description: The broker-token step's source output.
+    default: ''
+  has-pat:
+    description: "'true' when there is a github-token secret to fall back on."
+    default: 'false'
+  identity-token-env:
+    description: Variable to put GitHub's OIDC token in (with identity-token-audience).
+    default: ''
+  identity-token-audience:
+    description: Audience of that token.
+    default: ''
+
+runs:
+  using: composite
+  steps:
+    - name: Prepare the state
+      shell: bash
+      env:
+        PASSPHRASE: ${{ inputs.passphrase }}
+        ENCRYPTION: ${{ inputs.encryption }}
+        STATE_DIR: ${{ inputs.state-directory }}
+        BROKER_URL: ${{ inputs.broker-url }}
+        BROKER_SOURCE: ${{ inputs.broker-source }}
+        HAS_PAT: ${{ inputs.has-pat }}
+        NAME: ${{ inputs.identity-token-env }}
+        AUDIENCE: ${{ inputs.identity-token-audience }}
+      # GITHUB_ENV gets this action's own configuration and a token GitHub signed; NAME is checked first.
+      run: | # zizmor: ignore[github-env]
+        fail() { echo "::error::$1"; exit 1; }
+        # GITHUB_TOKEN cannot read other repos' variables: the provider would take them for deleted and plan to create them.
+        if [ -n "$BROKER_URL" ] && [ "$BROKER_SOURCE" != broker ] && [ "$HAS_PAT" != true ]; then
+          fail "The broker gave no token and there is no github-token secret."
+        fi
+        if [ -n "$STATE_DIR" ]; then mountpoint -q "$STATE_DIR" || fail "$STATE_DIR is not mounted on this runner."; fi
+        method='method = method.aes_gcm.main'
+        unencrypted='' state="  $method" plan=''
+        case "$ENCRYPTION" in
+          enforced)
+            state="  $method"$'\n''  enforced = true'
+            plan=$'plan {\n'"$state"$'\n}\n' ;;
+          migrate)
+            unencrypted=$'method "unencrypted" "plain" {}\n'
+            state="  $method"$'\n  fallback {\n    method = method.unencrypted.plain\n  }' ;;
+          state) ;;
+          *) fail "encryption must be enforced, migrate or state." ;;
+        esac
+        delimiter="EOF_$RANDOM$RANDOM$RANDOM"
+        {
+          echo "TF_ENCRYPTION<<$delimiter"
+          printf 'key_provider "pbkdf2" "main" {\n  passphrase = "%s"\n}\n' "$PASSPHRASE"
+          printf 'method "aes_gcm" "main" {\n  keys = key_provider.pbkdf2.main\n}\n%s' "$unencrypted"
+          printf 'state {\n%s\n}\n%s' "$state" "$plan"
+          printf 'remote_state_data_sources {\n  default {\n    %s\n  }\n}\n' "$method"
+          echo "$delimiter"
+        } >> "$GITHUB_ENV"
+        if [ -n "$NAME" ] && [ -n "$AUDIENCE" ]; then
+          [[ "$NAME" =~ ^[A-Z_]+$ ]] || fail "identity-token-env must be a variable name."
+          token=$(curl -fsS --max-time 20 -K <(printf 'header = "Authorization: Bearer %s"\n' "$ACTIONS_ID_TOKEN_REQUEST_TOKEN") \
+            "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=$AUDIENCE" | jq -er .value)
+          echo "::add-mask::$token"
+          echo "$NAME=$token" >> "$GITHUB_ENV"
+        fi
