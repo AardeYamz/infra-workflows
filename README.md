@@ -228,7 +228,7 @@ npm ci --prefix ../infra-workflows/d2-lint && node ../infra-workflows/d2-lint/li
 | [lam-yan-lik](https://github.com/AardeYamz/lam-yan-lik) | automerge-broker, preview-build, preview-deploy, preview-dispatch-broker, retry-broker, zap-baseline |
 | [scripts-cbcogb](https://github.com/AardeYamz/scripts-cbcogb) | dependabot-auto-merge, retry-failed |
 
-Repo settings that workflow YAML can't set (currently "Always suggest updating pull request branches", and the `no-sync` label) live in [`.github/repo-settings.json`](.github/repo-settings.json). Run `scripts/apply-repo-settings.sh` after changing it or adding a consumer; it patches this repo and every repo in dev-repos `repos.json` with your own `gh` login (admin needed), or just the repos you pass as arguments.
+Repo settings that workflow YAML can't set (currently "Always suggest updating pull request branches", the `no-sync` label, and on public repos approval for every external contributor's fork-PR workflow runs) live in [`.github/repo-settings.json`](.github/repo-settings.json). Run `scripts/apply-repo-settings.sh` after changing it or adding a consumer; it patches this repo and every repo in dev-repos `repos.json` with your own `gh` login (admin needed), or just the repos you pass as arguments.
 
 When a linter changes, bump the SHA `diagram-lint.yml` pins it to in a follow-up PR, so the next release carries it.
 
