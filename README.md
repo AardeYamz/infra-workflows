@@ -54,6 +54,7 @@ deploy-cloudflare/  composite action: preview-deploy.yml's Cloudflare deploy (in
 deploy-vercel/      same, for Vercel
 preview-index/      composite action: preview-deploy.yml's page listing the open PRs' previews
 theme-fetch/        theme.js: fetches and bumps a repo's pinned yl-theme files (one file, no dependencies)
+playback-lib/       lib.mjs: browser test helpers shared by the yl-timeline and yl-trips playback suites (downloaded at a pinned commit)
 version-bump/       the language-independent version rule: version.sh checks, bumps and tags (version-bump-broker.yml)
 version-bump-cargo/ composite action: version-bump/ for Cargo.toml and Cargo.lock
 version-bump-npm/   same, for package.json and package-lock.json
