@@ -13,7 +13,7 @@ on:
       terraform-version:
         description: Terraform version. Keep it the same as the workspace's.
         type: string
-        default: 1.17.2
+        default: 1.17.3
       runs-on:
         description: Runner label. Empty means the caller's vars.RUNNER, else ubuntu-26.04.
         type: string
@@ -21,7 +21,7 @@ on:
       tofu-version:
         description: OpenTofu version.
         type: string
-        default: 1.13.11
+        default: 1.13.12
 
 permissions:
   contents: read
