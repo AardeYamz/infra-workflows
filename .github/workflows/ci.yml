@@ -253,25 +253,30 @@ jobs:
   # Every linter as a step of one job: each job costs a runner restart, and most repos have one runner. A failed linter
   # does not stop the next. diagram-lint.yml, actionlint.yml and zizmor.yml do the same for callers that want one of them.
   lint:
-    needs: changes
-    # `changes` is skipped on a pull request in a repo with no tests, hence the status function.
-    if: >-
-      !cancelled() && needs.changes.outputs.pin_only != 'true' &&
-      (inputs.diagrams || inputs.workflow-lint || inputs.zizmor || inputs.d2-check)
+    # No `needs:`: waiting for `changes` delayed every pull request. On a tested pins-only merge the job skips its steps.
+    if: inputs.diagrams || inputs.workflow-lint || inputs.zizmor || inputs.d2-check
     runs-on: ${{ inputs.runs-on || vars.RUNNER || 'ubuntu-26.04' }}
     timeout-minutes: 15
     permissions:
       contents: read
       security-events: write
       actions: read
+      pull-requests: read
     steps:
+      # The same step in `lint` and `changes`: keep them alike.
+      - name: Is this a tested merge of version pins only?
+        id: pins
+        if: >-
+          github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) &&
+          !inputs.codeql && !(inputs.zizmor && (inputs.zizmor-advanced-security && github.event.repository.visibility == 'public'))
+        uses: $/pin-only
       # The same step as in diagram-lint.yml: keep them alike.
       - name: Did a diagram file change?
         id: diagrams
-        if: inputs.diagrams
+        if: inputs.diagrams && steps.pins.outputs.pin_only != 'true'
         uses: $/diagram-changes
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: inputs.workflow-lint || inputs.zizmor || inputs.d2-check || steps.diagrams.outputs.lint == 'true'
+        if: steps.pins.outputs.pin_only != 'true' && (inputs.workflow-lint || inputs.zizmor || inputs.d2-check || steps.diagrams.outputs.lint == 'true')
         with:
           persist-credentials: false
 
@@ -279,29 +284,29 @@ jobs:
       # without a SHA bump. The tools are pinned binaries, taken from the self-hosted runner image when it has them. No
       # third-party action wraps them: the runner downloads every action a job names before its first step, used or not.
       - name: actionlint
-        if: ${{ !cancelled() && inputs.workflow-lint }}
+        if: ${{ !cancelled() && steps.pins.outputs.pin_only != 'true' && inputs.workflow-lint }}
         uses: $/actionlint
       - name: zizmor
-        if: ${{ !cancelled() && inputs.zizmor }}
+        if: ${{ !cancelled() && steps.pins.outputs.pin_only != 'true' && inputs.zizmor }}
         uses: $/zizmor
         with:
           advanced-security: ${{ (inputs.zizmor-advanced-security && github.event.repository.visibility == 'public') }}
       # A renamed workflow drops out of a workflow_run list without any error from GitHub.
       - name: workflow_run names
-        if: ${{ !cancelled() && inputs.workflow-lint }}
+        if: ${{ !cancelled() && steps.pins.outputs.pin_only != 'true' && inputs.workflow-lint }}
         uses: $/workflow-run-names
 
       - name: Mermaid diagrams
-        if: ${{ !cancelled() && steps.diagrams.outputs.lint == 'true' }}
+        if: ${{ !cancelled() && steps.pins.outputs.pin_only != 'true' && steps.diagrams.outputs.lint == 'true' }}
         uses: $/mermaid-lint
       - name: D2 diagrams
-        if: ${{ !cancelled() && inputs.d2 && steps.diagrams.outputs.lint == 'true' }}
+        if: ${{ !cancelled() && steps.pins.outputs.pin_only != 'true' && inputs.d2 && steps.diagrams.outputs.lint == 'true' }}
         uses: $/d2-lint
       - name: Install d2
-        if: ${{ !cancelled() && inputs.d2-check }}
+        if: ${{ !cancelled() && steps.pins.outputs.pin_only != 'true' && inputs.d2-check }}
         uses: $/d2-install
       - name: D2 pictures are current
-        if: ${{ !cancelled() && inputs.d2-check }}
+        if: ${{ !cancelled() && steps.pins.outputs.pin_only != 'true' && inputs.d2-check }}
         uses: $/d2-check
         with:
           layout: ${{ inputs.d2-layout }}
@@ -661,14 +666,12 @@ jobs:
       ci-owned-paths: ${{ inputs.ci-owned-paths }}
       runs-on: ${{ inputs.runs-on }}
 
-  # Does this change need the checks? In a pull request, the tests unless every changed file is docs-only. On a push to
-  # the default branch, neither lint nor tests when it is a merge that only moved pinned `uses:` versions and its exact
-  # files already passed this workflow on the pull request. Anything else, or a failed lookup, runs everything.
+  # Do the tests need to run? In a pull request, unless every changed file is docs-only. On a push to the default branch,
+  # not when it is a merge that only moved pinned `uses:` versions and its exact files already passed this workflow on the
+  # pull request (`lint` asks the same itself). Anything else, or a failed lookup, runs everything.
   changes:
-    # A push is only looked at when skipping is allowed: code scanning needs an analysis of every default-branch commit.
-    if: >-
-      inputs.test != '' || inputs.tests != '' ||
-      (github.event_name == 'push' && !inputs.codeql && !(inputs.zizmor && (inputs.zizmor-advanced-security && github.event.repository.visibility == 'public')))
+    # Only the tests wait for this job.
+    if: inputs.test != '' || inputs.tests != ''
     runs-on: ${{ inputs.runs-on || vars.RUNNER || 'ubuntu-26.04' }}
     timeout-minutes: 5
     permissions:
@@ -677,47 +680,14 @@ jobs:
       actions: read
     outputs:
       code: ${{ steps.diff.outputs.code }}
-      pin_only: ${{ steps.pins.outputs.pin_only }}
     steps:
+      # The same step in `lint` and `changes`: keep them alike.
       - name: Is this a tested merge of version pins only?
         id: pins
         if: >-
           github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) &&
           !inputs.codeql && !(inputs.zizmor && (inputs.zizmor-advanced-security && github.event.repository.visibility == 'public'))
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-          BEFORE: ${{ github.event.before }}
-          WORKFLOW_REF: ${{ github.workflow_ref }}
-        run: |
-          no() { echo "Running the checks: $1"; exit 0; }
-          repo=repos/$GITHUB_REPOSITORY
-          # Only modified workflow files, where every changed line is a `uses:` pinned to a commit and only the pin moved.
-          only_pins=$(gh api "$repo/compare/$BEFORE...$GITHUB_SHA" --jq '
-            def lines(sign): [.patch | split("\n")[] | select(startswith(sign)) | .[1:]];
-            def pin: test("^\\s*(-\\s+)?uses:\\s+[^\\s@]+@[0-9a-f]{40}(\\s+#.*)?\\s*$");
-            def action: sub("@[0-9a-f]{40}.*$"; "");
-            .files | length > 0 and length < 300 and all(.[];
-              .status == "modified" and (.filename | test("^\\.github/workflows/[^/]+\\.ya?ml$")) and has("patch")
-              and (lines("-") as $old | lines("+") as $new
-                | ($new | length) > 0 and all(($old + $new)[]; pin) and ($old | map(action)) == ($new | map(action))))') ||
-            no "could not compare with the previous commit"
-          [ "$only_pins" = true ] || no "more than version pins changed"
-          head=$(gh api "$repo/commits/$GITHUB_SHA/pulls" \
-            --jq "[.[] | select(.merged_at != null and .merge_commit_sha == \"$GITHUB_SHA\") | .head.sha][0] // empty") ||
-            no "could not look up the pull request"
-          [ -n "$head" ] || no "not a pull request merge"
-          tree() { gh api "$repo/git/commits/$1" --jq .tree.sha; }
-          merged=$(tree "$GITHUB_SHA") && tested=$(tree "$head") || no "could not read the commits"
-          [ "$merged" = "$tested" ] || no "the merged files differ from the pull request's"
-          workflow=${WORKFLOW_REF#"$GITHUB_REPOSITORY"/}
-          workflow=${workflow%@*}
-          passed=$(gh api "$repo/actions/runs?head_sha=$head&event=pull_request&status=success&per_page=100" \
-            --jq "any(.workflow_runs[]; .path == \"$workflow\")") || no "could not list the pull request's runs"
-          [ "$passed" = true ] || no "$workflow did not pass on the pull request"
-          echo "Only version pins changed, and these files passed $workflow on the pull request: nothing to repeat."
-          echo "pin_only=true" >> "$GITHUB_OUTPUT"
-
+        uses: $/pin-only
       - name: Does it change more than docs?
         id: diff
         env:
@@ -844,7 +814,6 @@ jobs:
       REQUIRED: ${{ inputs.required }}
       EVENT: ${{ github.event_name }}
       CODE: ${{ needs.changes.outputs.code }}
-      PIN_ONLY: ${{ needs.changes.outputs.pin_only }}
       ENABLED_DIAGRAMS: ${{ inputs.diagrams }}
       ENABLED_ACTIONLINT: ${{ inputs.workflow-lint }}
       ENABLED_ZIZMOR: ${{ inputs.zizmor }}
@@ -894,8 +863,7 @@ jobs:
             if test "$result" = success; then echo "ok: $j"; continue; fi
             # The only skips that count as passed.
             if test "$result" = skipped; then
-              if { test "$j" != codeql && test "$j" != dependency-review; } && test "$enabled" = true && test "$PIN_ONLY" = true && test "$RESULT_CHANGES" = success; then echo "ok: $j skipped (version pins only, passed on the pull request)"; continue; fi
-              if { test "$j" = test || test "$j" = tests; } && test "$enabled" = true && test "$CODE" != true && test "$RESULT_CHANGES" = success; then echo "ok: test skipped (docs-only change)"; continue; fi
+              if { test "$j" = test || test "$j" = tests; } && test "$enabled" = true && test "$CODE" != true && test "$RESULT_CHANGES" = success; then echo "ok: $j skipped (docs-only change or tested pins)"; continue; fi
               if test "$j" = dependency-review && test "$EVENT" != pull_request; then echo "ok: dependency-review skipped (not a pull request)"; continue; fi
               if test "$j" = branch-limit && test "$EVENT" != pull_request; then echo "ok: branch-limit skipped (not a pull request)"; continue; fi
             fi
