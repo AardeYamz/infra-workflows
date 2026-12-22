@@ -52,6 +52,7 @@ tofu-env/           composite action: state encryption, mount and token checks, 
 actionlint/         composite action: actionlint and shellcheck, pinned by SHA-256 (ci.yml, actionlint.yml)
 zizmor/             composite action: zizmor, pinned by SHA-256; SARIF or annotations (ci.yml, zizmor.yml)
 diagram-changes/    composite action: did a *.md or *.d2 file change? (ci.yml, diagram-lint.yml)
+pin-only/           composite action: was this push a tested merge of version pins only? (ci.yml)
 deploy-cloudflare/  composite action: preview-deploy.yml's Cloudflare deploy (installs infra-cf-worker when access-gated)
 deploy-vercel/      same, for Vercel
 preview-index/      composite action: preview-deploy.yml's page listing the open PRs' previews
