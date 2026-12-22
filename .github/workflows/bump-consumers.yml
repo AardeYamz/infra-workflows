@@ -171,7 +171,7 @@ jobs:
             perl -0pi -e 's{(  workflow_run:\n    workflows: \[CI\]\n    types: \[requested\]\n)(?!    branches)}{$1    branches-ignore: [main] # no PR to render; a skipped run would still cancel a pending one\n} if m{/d2-render-broker\.yml@}' "${files[@]}"
 
       - id: pr
-        uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1 # v8.1.3
+        uses: peter-evans/create-pull-request@197560e40247a4a511e4a792e6dbcfbcabd37b03 # v8.1.4
         with:
           token: ${{ steps.broker.outputs.token }}
           branch: chore/workflows-bump
