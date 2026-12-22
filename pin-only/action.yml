@@ -1,0 +1,46 @@
+name: Pins only
+description: >-
+  Is this push a merge that only moved pinned `uses:` versions, whose exact files already passed the calling workflow on the
+  pull request? Anything else, or a failed lookup, answers no. Needs `contents`, `pull-requests` and `actions` read.
+outputs:
+  pin_only:
+    description: "`true` when there is nothing to repeat."
+    value: ${{ steps.pins.outputs.pin_only }}
+runs:
+  using: composite
+  steps:
+    - name: Is this a tested merge of version pins only?
+      id: pins
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        BEFORE: ${{ github.event.before }}
+        WORKFLOW_REF: ${{ github.workflow_ref }}
+      run: |
+        no() { echo "Running the checks: $1"; exit 0; }
+        repo=repos/$GITHUB_REPOSITORY
+        # Only modified workflow files, where every changed line is a `uses:` pinned to a commit and only the pin moved.
+        only_pins=$(gh api "$repo/compare/$BEFORE...$GITHUB_SHA" --jq '
+          def lines(sign): [.patch | split("\n")[] | select(startswith(sign)) | .[1:]];
+          def pin: test("^\\s*(-\\s+)?uses:\\s+[^\\s@]+@[0-9a-f]{40}(\\s+#.*)?\\s*$");
+          def action: sub("@[0-9a-f]{40}.*$"; "");
+          .files | length > 0 and length < 300 and all(.[];
+            .status == "modified" and (.filename | test("^\\.github/workflows/[^/]+\\.ya?ml$")) and has("patch")
+            and (lines("-") as $old | lines("+") as $new
+              | ($new | length) > 0 and all(($old + $new)[]; pin) and ($old | map(action)) == ($new | map(action))))') ||
+          no "could not compare with the previous commit"
+        [ "$only_pins" = true ] || no "more than version pins changed"
+        head=$(gh api "$repo/commits/$GITHUB_SHA/pulls" \
+          --jq "[.[] | select(.merged_at != null and .merge_commit_sha == \"$GITHUB_SHA\") | .head.sha][0] // empty") ||
+          no "could not look up the pull request"
+        [ -n "$head" ] || no "not a pull request merge"
+        tree() { gh api "$repo/git/commits/$1" --jq .tree.sha; }
+        merged=$(tree "$GITHUB_SHA") && tested=$(tree "$head") || no "could not read the commits"
+        [ "$merged" = "$tested" ] || no "the merged files differ from the pull request's"
+        workflow=${WORKFLOW_REF#"$GITHUB_REPOSITORY"/}
+        workflow=${workflow%@*}
+        passed=$(gh api "$repo/actions/runs?head_sha=$head&event=pull_request&status=success&per_page=100" \
+          --jq "any(.workflow_runs[]; .path == \"$workflow\")") || no "could not list the pull request's runs"
+        [ "$passed" = true ] || no "$workflow did not pass on the pull request"
+        echo "Only version pins changed, and these files passed $workflow on the pull request: nothing to repeat."
+        echo "pin_only=true" >> "$GITHUB_OUTPUT"

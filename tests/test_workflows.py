@@ -696,14 +696,14 @@ class GateTest(StepTest):
     def gate(self, gitleaks_enabled, gitleaks_result):
         env = {f"ENABLED_{j}": "false" for j in self.JOBS}
         env.update({f"RESULT_{j}": "skipped" for j in self.JOBS}, RESULT_CHANGES="skipped", REQUIRED="", EVENT="pull_request",
-                   CODE="", PIN_ONLY="", ENABLED_GITLEAKS=gitleaks_enabled, RESULT_GITLEAKS=gitleaks_result)
+                   CODE="", ENABLED_GITLEAKS=gitleaks_enabled, RESULT_GITLEAKS=gitleaks_result)
         return self.run_step("Every required job succeeded", **env).returncode
 
     def gate_with(self, **env):
         """The gate's exit code with every job off and skipped, then `env` applied on top."""
         base = {f"ENABLED_{j}": "false" for j in self.JOBS}
         base.update({f"RESULT_{j}": "skipped" for j in self.JOBS}, RESULT_CHANGES="skipped", REQUIRED="", EVENT="pull_request",
-                    CODE="", PIN_ONLY="")
+                    CODE="")
         base.update(env)
         return self.run_step("Every required job succeeded", **base).returncode
 
@@ -741,7 +741,7 @@ class GateTest(StepTest):
     def test_an_added_vulnerability_blocks(self):
         env = {f"ENABLED_{j}": "false" for j in self.JOBS}
         env.update({f"RESULT_{j}": "skipped" for j in self.JOBS}, RESULT_CHANGES="skipped", REQUIRED="", EVENT="pull_request",
-                   CODE="", PIN_ONLY="", ENABLED_OSV_SCANNER="true", RESULT_OSV_SCANNER="failure")
+                   CODE="", ENABLED_OSV_SCANNER="true", RESULT_OSV_SCANNER="failure")
         self.assertEqual(self.run_step("Every required job succeeded", **env).returncode, 1)
         env["RESULT_OSV_SCANNER"] = "success"
         self.assertEqual(self.run_step("Every required job succeeded", **env).returncode, 0)

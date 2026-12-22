@@ -13,11 +13,27 @@ globalThis.document = dom.window.document;
 const { default: mermaid } = await import('mermaid');
 mermaid.initialize({ startOnLoad: false });
 
-const root = execFileSync('git', ['rev-parse', '--show-toplevel'], { encoding: 'utf8' }).trim();
+// The repo root, or null outside a git repository (then only file arguments can be linted).
+function gitRoot() {
+  try {
+    return execFileSync('git', ['rev-parse', '--show-toplevel'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+  } catch {
+    return null;
+  }
+}
+
+const root = gitRoot();
 const args = process.argv.slice(2);
+if (!args.length && root === null) {
+  console.error('mermaid-lint: not inside a git repository. Run it from a repo, or pass the Markdown files to lint as arguments.');
+  process.exit(2);
+}
+// File arguments are relative to the working directory; `git ls-files` paths are relative to the repo root.
+const displayName = (abs) => (root === null ? abs : path.relative(root, abs).split(path.sep).join('/'));
 const files = args.length
-  ? args
-  : execFileSync('git', ['ls-files', '-z', '--', '*.md'], { cwd: root, encoding: 'utf8' }).split('\0').filter(Boolean);
+  ? args.map((f) => ({ abs: path.resolve(f), name: displayName(path.resolve(f)) }))
+  : execFileSync('git', ['ls-files', '-z', '--', '*.md'], { cwd: root, encoding: 'utf8' })
+      .split('\0').filter(Boolean).map((f) => ({ abs: path.resolve(root, f), name: f }));
 
 // A fence opens with ``` or ~~~ followed by "mermaid" and closes with the same character, at least as long.
 function blocks(text) {
@@ -40,9 +56,16 @@ function blocks(text) {
 
 let checked = 0;
 let failed = 0;
-for (const file of files) {
-  const rel = path.relative(root, path.resolve(root, file)).split(path.sep).join('/');
-  for (const b of blocks(readFileSync(path.resolve(root, file), 'utf8'))) {
+for (const { abs, name: rel } of files) {
+  let text;
+  try {
+    text = readFileSync(abs, 'utf8');
+  } catch (e) {
+    failed++;
+    console.error(`${rel}: cannot read file (${e.code ?? e.message})`);
+    continue;
+  }
+  for (const b of blocks(text)) {
     checked++;
     let message = null;
     if (b.unclosed) message = 'mermaid block is never closed';
