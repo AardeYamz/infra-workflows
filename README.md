@@ -175,8 +175,8 @@ Besides actions (pinned by SHA in each `uses:`). Change the version in the file 
 | jsdom | `^31.0.1` | [`mermaid-lint`](mermaid-lint/package.json) |
 | Wrangler | `4.169.1` | [`deploy-cloudflare`](deploy-cloudflare/action.yml) |
 | Vercel CLI | `68.0.0` | [`deploy-vercel`](deploy-vercel/action.yml) |
-| Terraform (default) | `1.17.2` | [`terraform-*.yml`](.github/workflows) (`terraform-version` inputs) |
-| OpenTofu (default) | `1.13.11` | [`terraform-*.yml`](.github/workflows) (`tofu-version` inputs) |
+| Terraform (default) | `1.17.3` | [`terraform-*.yml`](.github/workflows) (`terraform-version` inputs) |
+| OpenTofu (default) | `1.13.12` | [`terraform-*.yml`](.github/workflows) (`tofu-version` inputs) |
 
 ## Testing workflows locally
 
