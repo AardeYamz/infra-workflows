@@ -42,7 +42,7 @@ runs:
         check tofu "$TOFU_VERSION"
         if [ -n "$TF_API_TOKEN" ]; then
           (umask 077; printf 'credentials "app.terraform.io" {\n  token = "%s"\n}\n' "$TF_API_TOKEN" > "$RUNNER_TEMP/terraformrc")
-          echo "TF_CLI_CONFIG_FILE=$RUNNER_TEMP/terraformrc" >> "$GITHUB_ENV"
+          echo "TF_CLI_CONFIG_FILE=$RUNNER_TEMP/terraformrc" >> "$GITHUB_ENV" # zizmor: ignore[github-env] a fixed path
         fi
 
     - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
