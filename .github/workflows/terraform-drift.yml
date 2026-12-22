@@ -90,16 +90,10 @@ jobs:
         with:
           persist-credentials: false
 
-      # Keeps the token out of a reused runner's home folder (see terraform-plan.yml).
-      - name: Keep the CLI credentials in the job's temp folder
-        working-directory: .
-        run: echo "TF_CLI_CONFIG_FILE=$RUNNER_TEMP/terraformrc" >> "$GITHUB_ENV"
-
-      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+      - uses: $/iac-cli
         with:
-          terraform_version: ${{ inputs.terraform-version }}
-          cli_config_credentials_token: ${{ secrets.tf-api-token }}
-          terraform_wrapper: false
+          terraform-version: ${{ inputs.terraform-version }}
+          tf-api-token: ${{ secrets.tf-api-token }}
 
       - name: Init
         run: terraform init -input=false -no-color
@@ -208,10 +202,9 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: opentofu/setup-opentofu@a1320f892987e89d278cc92dc5adc984fb93aca4 # v2.0.2
+      - uses: $/iac-cli
         with:
-          tofu_version: ${{ inputs.tofu-version }}
-          tofu_wrapper: false
+          tofu-version: ${{ inputs.tofu-version }}
 
       - name: Get a token for the repo variables
         if: inputs.broker-url != ''

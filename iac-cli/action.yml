@@ -1,0 +1,59 @@
+name: Set up Terraform and OpenTofu
+description: >-
+  Puts the Terraform and OpenTofu CLIs on the PATH: the self-hosted runner image's copy when it is the version asked for,
+  else setup-terraform's or setup-opentofu's download. With an HCP token, writes the CLI credentials to the job's temp
+  folder.
+
+inputs:
+  terraform-version:
+    description: Terraform version. Empty means Terraform is not wanted.
+    default: ''
+  tofu-version:
+    description: OpenTofu version. Empty means OpenTofu is not wanted.
+    default: ''
+  tf-api-token:
+    description: HCP Terraform token.
+    default: ''
+
+runs:
+  using: composite
+  steps:
+    # The image checked its copies' SHA-256 when it was built. The credentials go in RUNNER_TEMP, which the runner deletes
+    # after every job: the default, ~/.terraformrc, outlives the job on a reused runner and so reaches the next one,
+    # Dependabot's included.
+    - name: Look in the runner image
+      id: image
+      shell: bash
+      env:
+        TERRAFORM_VERSION: ${{ inputs.terraform-version }}
+        TOFU_VERSION: ${{ inputs.tofu-version }}
+        TF_API_TOKEN: ${{ inputs.tf-api-token }}
+        CHECKPOINT_DISABLE: '1'
+      # The one write to GITHUB_ENV is a fixed path under RUNNER_TEMP.
+      run: | # zizmor: ignore[github-env]
+        check() {  # <command> <version wanted>
+          [ -n "$2" ] || return 0
+          if [ "$("$1" version -json 2>/dev/null | jq -r .terraform_version 2>/dev/null)" = "$2" ]; then
+            echo "$1 $2 from the runner image"
+          else
+            echo "$1=download" >> "$GITHUB_OUTPUT"
+          fi
+        }
+        check terraform "$TERRAFORM_VERSION"
+        check tofu "$TOFU_VERSION"
+        if [ -n "$TF_API_TOKEN" ]; then
+          (umask 077; printf 'credentials "app.terraform.io" {\n  token = "%s"\n}\n' "$TF_API_TOKEN" > "$RUNNER_TEMP/terraformrc")
+          echo "TF_CLI_CONFIG_FILE=$RUNNER_TEMP/terraformrc" >> "$GITHUB_ENV"
+        fi
+
+    - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+      if: steps.image.outputs.terraform == 'download'
+      with:
+        terraform_version: ${{ inputs.terraform-version }}
+        terraform_wrapper: false
+
+    - uses: opentofu/setup-opentofu@a1320f892987e89d278cc92dc5adc984fb93aca4 # v2.0.2
+      if: steps.image.outputs.tofu == 'download'
+      with:
+        tofu_version: ${{ inputs.tofu-version }}
+        tofu_wrapper: false

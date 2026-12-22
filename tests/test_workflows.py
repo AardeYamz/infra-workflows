@@ -116,7 +116,7 @@ jq -cn '$ARGS.positional' --args -- npx "$@" ${CLOUDFLARE_API_TOKEN:+"token=$CLO
 def action_script(action):
     """The script of a composite action's one `run:` step."""
     with open(os.path.join(WORKFLOWS, "..", "..", action, "action.yml"), encoding="utf-8") as f:
-        found = re.findall(r"^      run: \|\n((?:        .*\n)+)", f.read(), re.M)
+        found = re.findall(r"^      run: \|(?: #.*)?\n((?:        .*\n)+)", f.read(), re.M)
     assert len(found) == 1, f"{action}: expected one run block, found {len(found)}"
     return textwrap.dedent(found[0])
 

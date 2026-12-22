@@ -103,20 +103,11 @@ jobs:
         with:
           persist-credentials: false
 
-      # setup-terraform writes the token to ~/.terraformrc by default, which outlives the job on a runner that is reused
-      # (the self-hosted ones restart the same container) and so reaches the next job, Dependabot's included. The runner
-      # deletes RUNNER_TEMP after every job.
-      - name: Keep the CLI credentials in the job's temp folder
-        if: env.HAS_TOKEN == 'true'
-        working-directory: .
-        run: echo "TF_CLI_CONFIG_FILE=$RUNNER_TEMP/terraformrc" >> "$GITHUB_ENV"
-
-      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+      - uses: $/iac-cli
         if: env.HAS_TOKEN == 'true'
         with:
-          terraform_version: ${{ inputs.terraform-version }}
-          cli_config_credentials_token: ${{ secrets.tf-api-token }}
-          terraform_wrapper: false
+          terraform-version: ${{ inputs.terraform-version }}
+          tf-api-token: ${{ secrets.tf-api-token }}
 
       - name: Init
         if: env.HAS_TOKEN == 'true'
@@ -251,11 +242,10 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: opentofu/setup-opentofu@a1320f892987e89d278cc92dc5adc984fb93aca4 # v2.0.2
+      - uses: $/iac-cli
         if: env.HAS_SECRETS == 'true'
         with:
-          tofu_version: ${{ inputs.tofu-version }}
-          tofu_wrapper: false
+          tofu-version: ${{ inputs.tofu-version }}
 
       - name: Stop without the state folder
         if: inputs.state-directory != '' && env.HAS_SECRETS == 'true'
