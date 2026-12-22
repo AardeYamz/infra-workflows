@@ -270,8 +270,9 @@ class CommentBeforeMergeTest(StepTest):
         self.assertIn("        continue-on-error: true\n", step(self.workflow, "Comment that the jobs passed"))
 
 
-class BumpMergeTest(StepTest):
-    workflow = "bump-repos.yml"
+class BumpConsumersMergeTest(StepTest):
+    """bump-consumers.yml carries its own copy of the wait loop."""
+    workflow = "bump-consumers.yml"
 
     def merge(self, *conclusions, **fake):
         runs = [{"workflow_id": i, "event": "pull_request", "run_number": 1, "run_attempt": 3, "name": f"W{i}", "conclusion": c,
@@ -334,11 +335,6 @@ class BumpMergeTest(StepTest):
         r, comments, merges = self.merge("success", "cancelled")
         self.assertEqual((r.returncode, comments, merges), (1, [], []))
         self.assertIn("::error::", r.stdout)
-
-
-class BumpConsumersMergeTest(BumpMergeTest):
-    """bump-consumers.yml carries its own copy of the wait loop."""
-    workflow = "bump-consumers.yml"
 
 
 class SyncClockTest(StepTest):

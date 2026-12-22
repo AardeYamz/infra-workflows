@@ -1,6 +1,7 @@
 name: Bump repos (broker)
 
-# As bump-repos.yml, with tokens from the token broker (AardeYamz/infra-token-broker) instead of the App key. No auto-merge.
+# Opens one PR per listed repo that runs a bump command there, with tokens from the token broker (AardeYamz/infra-token-broker)
+# instead of the App key. No auto-merge.
 #
 # Three jobs, because code from a listed repo (the bump command) must never run where `id-token: write` is: it could ask the
 # broker for a token for any repo on the grant's list.

@@ -5,7 +5,7 @@ name: Bump consumers
 # One fixed branch (chore/workflows-bump) per consumer: a newer release updates the open PR instead of opening another.
 # A release older than the newest vX.Y.Z tag fails each repo and changes nothing, so a rerun or a slow older run cannot
 # move a repo (or its open bump PR) back; a manual run with `allow-older` does it on purpose.
-# Each PR is merged once all of its workflow runs pass (bump-repos.yml's auto-merge); a PR with a failing run stays open and fails
+# Each PR is merged once all of its workflow runs pass (the wait-and-merge step below); a PR with a failing run stays open and fails
 # that repo's matrix job, once a failed run has used all its retry attempts (a run with attempts left is waited on). Floating tags (v1) are ignored; only full 40-character SHA pins are rewritten.
 #
 # The repos come from repos.json in the private AardeYamz/dev-repos (every repo except this one).

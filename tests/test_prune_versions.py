@@ -1,4 +1,4 @@
-"""prune-versions' "Decide what goes" step (both variants): which version folders are dropped."""
+"""prune-versions-broker's "Decide what goes" step: which version folders are dropped."""
 import os
 import shutil
 import subprocess
@@ -8,7 +8,7 @@ import unittest
 
 from test_workflows import step
 
-WORKFLOWS = ("prune-versions.yml", "prune-versions-broker.yml")
+WORKFLOWS = ("prune-versions-broker.yml",)
 
 
 @unittest.skipUnless(all(shutil.which(t) for t in ("bash", "jq", "git")), "bash, jq or git not installed")
