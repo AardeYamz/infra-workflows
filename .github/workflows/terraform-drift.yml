@@ -110,47 +110,14 @@ jobs:
           echo "status=$status" >> "$GITHUB_OUTPUT"
 
       - name: Report in an issue
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          OWNER: ${{ github.repository_owner }}
-          STATUS: ${{ steps.plan.outputs.status }}
-          TF_DIR: ${{ inputs.directory }}
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-        run: |
-          if [ "$STATUS" != 0 ] && [ "$STATUS" != 2 ]; then
-            echo "::error::terraform plan exited $STATUS, so drift is unknown; see the log."
-            exit 1
-          fi
-          title="Terraform drift: $TF_DIR"
-          # Listed over REST: `gh issue list --author` searches, and did not return the workflow's own open issues (#239).
-          number=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues?state=open&creator=github-actions%5Bbot%5D&per_page=100" |
-            jq -rs --arg t "$title" '[.[][] | select(.title == $t and (.pull_request | not)) | .number] | first // empty')
-          if [ "$STATUS" = 0 ]; then
-            echo "No drift." | tee -a "$GITHUB_STEP_SUMMARY"
-            if [ -n "$number" ]; then
-              gh issue close "$number" --comment "A later check found no changes: $RUN_URL"
-            fi
-            exit 0
-          fi
-          body="$RUNNER_TEMP/issue.md"
-          {
-            echo "The plan of the default branch has pending changes ([run]($RUN_URL))."
-            echo
-            echo "Either the live system was changed outside Terraform, or a merged change still waits for confirmation."
-            echo "Fix it in code or confirm the waiting run. Check before applying: an apply reverts manual edits."
-            echo
-            echo '````'
-            tail -c 60000 "$RUNNER_TEMP/plan.txt"
-            echo
-            echo '````'
-          } > "$body"
-          if [ -n "$number" ]; then
-            gh issue edit "$number" --body-file "$body"
-          else
-            gh issue create --title "$title" --body-file "$body" --assignee "$OWNER"
-          fi
-          echo "::warning::Drift found; see the issue \"$title\"."
+        uses: $/drift-issue
+        with:
+          status: ${{ steps.plan.outputs.status }}
+          directory: ${{ inputs.directory }}
+          tool: Terraform
+          command: terraform
+          waiting: for confirmation
+          remedy: confirm the waiting run
 
   tofu:
     name: OpenTofu
@@ -228,44 +195,11 @@ jobs:
           echo "status=$status" >> "$GITHUB_OUTPUT"
 
       - name: Report in an issue
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          OWNER: ${{ github.repository_owner }}
-          STATUS: ${{ steps.plan.outputs.status }}
-          TF_DIR: ${{ inputs.directory }}
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-        run: |
-          if [ "$STATUS" != 0 ] && [ "$STATUS" != 2 ]; then
-            echo "::error::tofu plan exited $STATUS, so drift is unknown; see the log."
-            exit 1
-          fi
-          title="OpenTofu drift: $TF_DIR"
-          # Listed over REST: `gh issue list --author` searches, and did not return the workflow's own open issues (#239).
-          number=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues?state=open&creator=github-actions%5Bbot%5D&per_page=100" |
-            jq -rs --arg t "$title" '[.[][] | select(.title == $t and (.pull_request | not)) | .number] | first // empty')
-          if [ "$STATUS" = 0 ]; then
-            echo "No drift." | tee -a "$GITHUB_STEP_SUMMARY"
-            if [ -n "$number" ]; then
-              gh issue close "$number" --comment "A later check found no changes: $RUN_URL"
-            fi
-            exit 0
-          fi
-          body="$RUNNER_TEMP/issue.md"
-          {
-            echo "The plan of the default branch has pending changes ([run]($RUN_URL))."
-            echo
-            echo "Either the live system was changed outside OpenTofu, or a merged change still waits to be applied."
-            echo "Fix it in code or apply the saved plan. Check before applying: an apply reverts manual edits."
-            echo
-            echo '````'
-            tail -c 60000 "$RUNNER_TEMP/plan.txt"
-            echo
-            echo '````'
-          } > "$body"
-          if [ -n "$number" ]; then
-            gh issue edit "$number" --body-file "$body"
-          else
-            gh issue create --title "$title" --body-file "$body" --assignee "$OWNER"
-          fi
-          echo "::warning::Drift found; see the issue \"$title\"."
+        uses: $/drift-issue
+        with:
+          status: ${{ steps.plan.outputs.status }}
+          directory: ${{ inputs.directory }}
+          tool: OpenTofu
+          command: tofu
+          waiting: to be applied
+          remedy: apply the saved plan
