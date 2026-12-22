@@ -1,8 +1,8 @@
 name: Prune versions (broker)
 
-# As prune-versions.yml, with tokens from the token broker (AardeYamz/infra-token-broker) instead of the App key: grant
+# Deletes old versions in a PR or as tags, with tokens from the token broker (AardeYamz/infra-token-broker) instead of the App key: grant
 # `theme-consumers` reads the consumers, `prune-pr` opens the PR on the caller. It runs no code from any repo it reads.
-# Without a token from the broker it fails before deleting anything. Keep the other steps in step with prune-versions.yml.
+# Without a token from the broker it fails before deleting anything.
 #
 # Caller (from workflow_dispatch on main):
 #   prune:
