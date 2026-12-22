@@ -141,7 +141,7 @@ jobs:
       codeql: true
       dependency-review: true
       branch-limit: true
-      node-version: 24
+      node-version: 26
       test: node --version
       # Two parallel test jobs (ci / tests (node), ci / tests (shell)) to exercise the matrix and the gate.
       tests: >-
