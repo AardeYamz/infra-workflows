@@ -166,9 +166,6 @@ jobs:
             files=(.github/workflows/*.yml .github/workflows/*.yaml)
             [ ${#files[@]} -gt 0 ] || exit 0
             perl -pi -e 's{AardeYamz/(?:infra-)?workflows/([\w./-]+@)[0-9a-f]{40}( +# +)v\d+\.\d+\.\d+}{AardeYamz/infra-workflows/$1$ENV{SHA}$2$ENV{TAG}}g' "${files[@]}"
-            # One-off (#192): d2-render callers skip CI runs for main, which have no PR to render. Does nothing to a caller that
-            # already has the line; remove it once every consumer does.
-            perl -0pi -e 's{(  workflow_run:\n    workflows: \[CI\]\n    types: \[requested\]\n)(?!    branches)}{$1    branches-ignore: [main] # no PR to render; a skipped run would still cancel a pending one\n} if m{/d2-render-broker\.yml@}' "${files[@]}"
 
       - id: pr
         uses: peter-evans/create-pull-request@197560e40247a4a511e4a792e6dbcfbcabd37b03 # v8.1.4
