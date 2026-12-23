@@ -34,6 +34,7 @@ name: Dependabot auto-merge (broker)
 #       with:
 #         broker-url: ${{ vars.BROKER_URL }}
 #         fallback-dispatch: deploy.yml
+#         review-branches: dependabot/terraform/   # optional: left for a person
 on:
   workflow_call:
     outputs:
@@ -49,6 +50,10 @@ on:
         description: squash, merge or rebase.
         type: string
         default: squash
+      review-branches:
+        description: Space-separated head branch prefixes to leave for review, such as dependabot/terraform/.
+        type: string
+        default: ''
       fallback-dispatch:
         description: Space-separated workflow files to dispatch on the default branch after a merge made with GITHUB_TOKEN.
         type: string
@@ -83,16 +88,19 @@ jobs:
           GH_REPO: ${{ github.repository }}
           HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
           BASE: ${{ github.event.repository.default_branch }}
+          REVIEW: ${{ inputs.review-branches }}
         run: |
           # The PR whose head is the commit CI passed on (a commit has at most one open PR from a Dependabot branch).
           n=$(gh api "repos/$GH_REPO/commits/$HEAD_SHA/pulls" --jq '[.[] | select(.state == "open")][0].number // empty')
           [ -n "$n" ] || { echo "No open PR has $HEAD_SHA as its head; nothing to do."; exit 0; }
           pr=$(gh api "repos/$GH_REPO/pulls/$n")
-          why=$(jq -r --arg sha "$HEAD_SHA" --arg base "$BASE" --arg repo "$GH_REPO" '
-            if .user.login != "dependabot[bot]" then "not from Dependabot"
+          why=$(jq -r --arg sha "$HEAD_SHA" --arg base "$BASE" --arg repo "$GH_REPO" --arg review "$REVIEW" '
+            (.head.ref // "") as $ref
+            | if .user.login != "dependabot[bot]" then "not from Dependabot"
             elif .base.ref != $base then "not into \($base)"
             elif .head.repo.full_name != $repo then "not from this repo"
             elif .head.sha != $sha then "its head moved on since CI ran"
+            elif any($review | split("\\s+"; "") | .[] | select(. != ""); . as $p | $ref | startswith($p)) then "\($ref) is left for review"
             else empty end' <<<"$pr")
           [ -z "$why" ] || { echo "PR #$n: $why; not merging."; exit 0; }
           commits=$(gh api --paginate "repos/$GH_REPO/pulls/$n/commits?per_page=100" | jq -s 'add')
