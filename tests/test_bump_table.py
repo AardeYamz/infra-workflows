@@ -1,6 +1,5 @@
 import importlib.util
 import os
-import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -40,7 +39,7 @@ class PublishTest(unittest.TestCase):
     def publish(self, issues, run_id="5"):
         with mock.patch.object(bump_table, "lines", return_value=issues), \
                 mock.patch.object(bump_table, "api") as api:
-            bump_table.publish("o/r", "<!-- run:5 -->\nnew", run_id)
+            bump_table.publish("o/r", "<!-- run:5 -->\nnew", run_id, "t")
         return [call.args[0] for call in api.call_args_list]
 
     def test_opens_the_issue_once_then_edits_it(self):
@@ -52,17 +51,15 @@ class PublishTest(unittest.TestCase):
 
 
 class MainTest(unittest.TestCase):
-    def test_the_summary_is_written_even_when_the_issue_is_not(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            summary = os.path.join(tmp, "summary.md")
-            env = {"REPO": "o/r", "RUN_ID": "5", "TAG": "v1", "REPOS": '[{"repo":"a"}]',
-                   "SERVER_URL": "https://gh", "GITHUB_STEP_SUMMARY": summary}
-            refused = bump_table.subprocess.CalledProcessError(1, "gh", stderr="refused")
-            with mock.patch.dict(os.environ, env), mock.patch.object(bump_table, "read_jobs", return_value=[]), \
-                    mock.patch.object(bump_table, "publish", side_effect=refused), \
-                    self.assertRaises(bump_table.subprocess.CalledProcessError):
-                bump_table.main(watch=False)
-            self.assertIn("| pending |", Path(summary).read_text(encoding="utf-8"))
+    def test_the_table_goes_to_the_tracker_repo_with_its_own_token(self):
+        env = {"REPO": "o/r", "TRACKER_REPO": "o/private", "TRACKER_TOKEN": "t", "RUN_ID": "5", "TAG": "v1",
+               "REPOS": '[{"repo":"a"}]', "SERVER_URL": "https://gh"}
+        with mock.patch.dict(os.environ, env), mock.patch.object(bump_table, "read_jobs", return_value=[]), \
+                mock.patch.object(bump_table, "publish") as publish:
+            bump_table.main(watch=False)
+        repo, body, run_id, token = publish.call_args.args
+        self.assertEqual((repo, run_id, token), ("o/private", "5", "t"))
+        self.assertIn("| pending |", body)
 
 
 if __name__ == "__main__":
