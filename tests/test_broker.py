@@ -246,7 +246,7 @@ def msg(*entries):
 
 
 class AutomergeCheckTest(BrokerTest):
-    def check(self, pr=None, commits=None, pulls=None):
+    def check(self, pr=None, commits=None, pulls=None, review=""):
         pr = {"user": {"login": DEP}, "base": {"ref": "main"}, "head": {"repo": {"full_name": "o/r"}, "sha": "abc"}, **(pr or {})}
         if commits is None:
             commits = [{"author": {"login": DEP}, "commit": {"verification": {"verified": True},
@@ -258,7 +258,8 @@ class AutomergeCheckTest(BrokerTest):
             os.chmod(os.path.join(tmp, "gh"), 0o755)
             script = f'export PATH="{tmp}:$PATH"\n' + textwrap.dedent(step("automerge-broker.yml", "Check the PR").split("        run: |\n", 1)[1])
             return self.run_fake(script, GH_REPO="o/r", HEAD_SHA="abc", BASE="main",
-                                 PR=json.dumps(pr), COMMITS=json.dumps(commits), PULLS=json.dumps(pulls))
+                                 PR=json.dumps(pr), COMMITS=json.dumps(commits), PULLS=json.dumps(pulls),
+                                 REVIEW=review)
 
     def outputs(self, r):
         self.assertEqual(r.returncode, 0, r.stderr)
@@ -285,6 +286,14 @@ class AutomergeCheckTest(BrokerTest):
 
     def test_an_update_without_a_type_counts_as_safe(self):
         self.assertEqual(self.outputs(self.check(commits=[self.commit(("x", "direct:production", ""))]))["safe"], "true")
+
+    def test_review_branches_are_left_alone(self):
+        def pr(ref):
+            return {"head": {"repo": {"full_name": "o/r"}, "sha": "abc", "ref": ref}}
+        review = " dependabot/terraform/  dependabot/docker/ "
+        for ref in ("dependabot/terraform/x", "dependabot/docker/y"):
+            self.assertEqual(self.outputs(self.check(pr=pr(ref), review=review)), {})
+        self.assertEqual(self.outputs(self.check(pr=pr("dependabot/npm_and_yarn/z"), review=review))["safe"], "true")
 
     def test_leaves_anything_else_alone(self):
         cases = [
