@@ -98,6 +98,12 @@ name: CI
 on:
   workflow_call:
     inputs:
+      require-pr:
+        description: >-
+          Private repos only: fail a push to the default branch that holds a commit with no merged PR (bot commits aside). A
+          private repo on the free plan has no branch protection; public repos use a ruleset instead.
+        type: boolean
+        default: true
       diagrams:
         description: Lint mermaid diagrams.
         type: boolean
@@ -267,6 +273,41 @@ permissions:
   contents: read
 
 jobs:
+  # The free plan's stand-in for "require a pull request" on a private repo. It fails this run, so a job that `needs:` this
+  # workflow, such as a deploy, does not ship the push. Only this push is checked: a later merged PR runs green and ships it.
+  # A guard against mistakes, not against someone who can edit workflows.
+  reviewed:
+    if: >-
+      inputs.require-pr && github.event_name == 'push' && github.event.repository.private
+      && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+      && github.event.before != '0000000000000000000000000000000000000000'
+    runs-on: ${{ inputs.runs-on || vars.RUNNER || 'ubuntu-26.04' }}
+    timeout-minutes: 10
+    permissions:
+      contents: read       # compares the two ends of the push
+      pull-requests: read  # which PR a commit came from
+    steps:
+      - name: Every commit in this push came from a merged PR
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BEFORE: ${{ github.event.before }}
+          BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          # Commits by bots (release and build commits, dependency bumps) are left alone.
+          commits=$(gh api --paginate "repos/$GITHUB_REPOSITORY/compare/$BEFORE...$GITHUB_SHA" \
+            --jq '.commits[] | select((.author.login // "") | endswith("[bot]") | not) | .sha')
+          direct=''
+          for sha in $commits; do
+            merged=$(gh api "repos/$GITHUB_REPOSITORY/commits/$sha/pulls" \
+              --jq "[.[] | select(.merged_at != null and .base.ref == \"$BRANCH\")] | length")
+            [ "$merged" -gt 0 ] || direct="$direct ${sha:0:7}"
+          done
+          if [ -n "$direct" ]; then
+            echo "::error::Pushed to $BRANCH without a pull request:$direct. Revert it and open a PR, or, having checked it, run this workflow by hand."
+            exit 1
+          fi
+
   # Every linter as a step of one job: each job costs a runner restart, and most repos have one runner. A failed linter
   # does not stop the next. diagram-lint.yml, actionlint.yml and zizmor.yml do the same for callers that want one of them.
   lint:
