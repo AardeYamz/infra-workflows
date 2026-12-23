@@ -53,6 +53,9 @@ name: CI
 # request it is skipped and counts as passed. Rulesets that require `branch-limit / Branch limit` by name must change to
 # `ci / gate` (or `ci / branch-limit / Branch limit`) when a repo turns this on.
 #
+# Private repo (opt-in, `require-private: true`): `ci / gate` asks the API for the repo's visibility and fails unless it is
+# private. A step of the gate, so it costs no runner and `required` cannot drop it.
+#
 # Sync (opt-in, `sync-prs: true`, plus `broker-url` and `ci-owned-paths`): a nested sync-prs-broker.yml job that runs on a
 # push to the default branch only, with no `needs:` and no gate. It replaces the repo's own sync.yml caller. The caller
 # must grant `id-token: write` on its `ci` job (the sample above does), and that holds even with `sync-prs` off: GitHub
@@ -217,6 +220,11 @@ on:
         description: Most branches the repo may have, the default branch included (with branch-limit).
         type: number
         default: 40
+      require-private:
+        description: >-
+          Fail `ci / gate` unless the repo is private, for repos whose files or history hold private data.
+        type: boolean
+        default: false
       sync-prs:
         description: >-
           Merge the default branch into the open PRs after a push to it (sync-prs-broker.yml). Needs id-token: write granted
@@ -812,6 +820,8 @@ jobs:
       contents: read
     env:
       REQUIRED: ${{ inputs.required }}
+      REQUIRE_PRIVATE: ${{ inputs.require-private }}
+      GH_TOKEN: ${{ github.token }}
       EVENT: ${{ github.event_name }}
       CODE: ${{ needs.changes.outputs.code }}
       ENABLED_DIAGRAMS: ${{ inputs.diagrams }}
@@ -845,6 +855,15 @@ jobs:
         run: |
           fail=0
           val() { local n=$1; printf '%s' "${!n}"; }
+          # Asked from the API: a re-run's event payload keeps the old visibility. A failed call fails the step.
+          if test "$REQUIRE_PRIVATE" = true; then
+            private=$(gh api "repos/$GITHUB_REPOSITORY" --jq .private)
+            if test "$private" = true; then
+              echo "ok: $GITHUB_REPOSITORY is private"
+            else
+              echo "::error::$GITHUB_REPOSITORY is public and its caller requires it to be private."; fail=1
+            fi
+          fi
           # A job that failed or was cancelled always fails the gate, required or not.
           for j in DIAGRAMS ACTIONLINT ZIZMOR GITLEAKS OSV_SCANNER SAST SCAN CODEQL DEPENDENCY_REVIEW BRANCH_LIMIT CHANGES TEST TESTS; do
             r=$(val "RESULT_$j")
