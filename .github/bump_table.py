@@ -13,6 +13,7 @@ import time
 
 TITLE = "Bump consumers status"
 NOTE = "bump-row"  # the title of the annotation each bump job leaves
+NOTICE = "**Perpetual tracker: keep this issue open.** Each Bump consumers run rewrites this description."
 POLL_SECONDS = 20
 WATCH_MINUTES = 140  # past the bump jobs' own timeout
 
@@ -57,7 +58,7 @@ def rows(names, jobs, note):
 
 
 def table(rows_, owner_url, tag, run_url, run_id):
-    out = [f"<!-- run:{run_id} -->", f"### Bump consumers to {tag}", "", f"From [this run]({run_url}).", "",
+    out = [f"<!-- run:{run_id} -->", f"### Bump consumers to {tag}", "", NOTICE, "", f"From [this run]({run_url}).", "",
            "| repo | PR | hash | status |", "| --- | --- | --- | --- |"]
     for name, status, found in rows_:
         url = f"{owner_url}/{name}"
