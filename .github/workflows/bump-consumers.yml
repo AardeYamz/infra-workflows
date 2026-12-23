@@ -10,15 +10,15 @@ name: Bump consumers
 #
 # The repos come from repos.json in the private AardeYamz/dev-repos (every repo except this one).
 # Tokens come from the token broker (variable BROKER_URL; grants `consumers-list` and `bump-consumers`): one hour, one repo
-# each (Contents read on dev-repos; Contents, Pull requests and Workflows write plus Actions read on each consumer). This repo
+# each (Contents read on dev-repos; `bump-tracker`: Issues write on dev-repos; Contents, Pull requests and Workflows write plus Actions read on each consumer). This repo
 # holds no App key: without a token from the broker a job fails. A new consumer must be added to the broker's list.
 # infra-token-broker is skipped on purpose (no grant may write to it); its Dependabot repins it.
 # GITHUB_TOKEN cannot reach other repos, and PRs it opened would not start their CI.
 # The bump job runs only the command below, never a consumer's code: it holds `id-token: write`.
-# A table (repo, PR, head commit, status) in the issue "Bump consumers status" lists every consumer as pending, and
-# `progress` fills in each one as its job finishes; `summary` then puts the same table on the run page
-# (.github/bump_table.py). Each bump job passes its PR and commit on as a `bump-row` annotation. PRs and commits are
-# written as full Markdown links: GitHub does not turn `owner/repo#n` into a link for a private repo here.
+# A table (repo, PR, head commit, status) in the issue "Bump consumers status" in the private dev-repos (not here: this repo
+# is public) lists every consumer as pending, `progress` fills in each one as its job finishes, and `summary` writes the
+# final table (.github/bump_table.py). Each bump job passes its PR and commit on as a `bump-row` annotation. PRs and commits
+# are written as full Markdown links: GitHub does not turn `owner/repo#n` into a link for a private repo.
 # Only a tag whose commit is on main is bumped to, so a tag pushed from a branch cannot reach the consumers.
 on:
   workflow_dispatch:
@@ -94,20 +94,33 @@ jobs:
   progress:
     needs: release
     runs-on: ${{ vars.RUNNER || 'ubuntu-26.04' }}
-    timeout-minutes: 145
+    timeout-minutes: 65
     permissions:
       actions: read   # the run's jobs
       checks: read    # their annotations
       contents: read
-      issues: write   # the table
+      id-token: write # the token for the table
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - id: broker
+        uses: $/broker-token
+        with:
+          url: ${{ vars.BROKER_URL }}
+          grant: bump-tracker
+          targets: '["dev-repos"]'
+          fallback-token: ''
+      - name: Require the broker's token
+        env:
+          SOURCE: ${{ steps.broker.outputs.source }}
+        run: test "$SOURCE" = broker || { echo "::error::the broker gave no token"; exit 1; }
       - name: Fill in the table as jobs finish
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
+          TRACKER_REPO: ${{ github.repository_owner }}/dev-repos
+          TRACKER_TOKEN: ${{ steps.broker.outputs.token }}
           RUN_ID: ${{ github.run_id }}
           SERVER_URL: ${{ github.server_url }}
           TAG: ${{ needs.release.outputs.tag }}
@@ -313,15 +326,28 @@ jobs:
       actions: read
       checks: read
       contents: read
-      issues: write
+      id-token: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - id: broker
+        uses: $/broker-token
+        with:
+          url: ${{ vars.BROKER_URL }}
+          grant: bump-tracker
+          targets: '["dev-repos"]'
+          fallback-token: ''
+      - name: Require the broker's token
+        env:
+          SOURCE: ${{ steps.broker.outputs.source }}
+        run: test "$SOURCE" = broker || { echo "::error::the broker gave no token"; exit 1; }
       - name: Write the final table
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
+          TRACKER_REPO: ${{ github.repository_owner }}/dev-repos
+          TRACKER_TOKEN: ${{ steps.broker.outputs.token }}
           RUN_ID: ${{ github.run_id }}
           SERVER_URL: ${{ github.server_url }}
           TAG: ${{ needs.release.outputs.tag }}
