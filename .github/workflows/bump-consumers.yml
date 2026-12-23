@@ -276,9 +276,19 @@ jobs:
                   exit 0
                 fi
                 cat "$RUNNER_TEMP/merge.log"
+                # A repo that requires an up-to-date branch refuses the merge once its default branch moves. Update the
+                # branch with this token (so the new commit's runs start), then wait for them.
+                if [ "$(gh api "repos/$REPO/pulls/$PR" --jq .mergeable_state 2>/dev/null)" = behind ]; then
+                  echo "::warning::$REPO#$PR: the branch is behind; updating it and waiting for the new commit's runs."
+                  gh api -X PUT "repos/$REPO/pulls/$PR/update-branch" -f expected_head_sha="$sha" --silent \
+                    || echo "::warning::$REPO#$PR: could not update the branch; trying again."
+                  green_sha=''
+                  pause=60
+                  continue
+                fi
                 # A required check can be missing from the head commit's runs for a moment (not created yet, still
                 # queued, CodeQL results not in). GitHub then refuses the merge: wait and try again until the deadline.
-                if ! grep -qE 'Required status check .* is (expected|queued|in progress|pending)|is waiting for results' "$RUNNER_TEMP/merge.log"; then
+                if ! grep -qE 'Required status check .* is (expected|queued|in progress|pending)|required status checks are expected|is waiting for results' "$RUNNER_TEMP/merge.log"; then
                   echo "::error::$REPO#$PR: the merge was refused; leaving the PR open."
                   exit 1
                 fi
