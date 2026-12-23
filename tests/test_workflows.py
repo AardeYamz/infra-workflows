@@ -42,6 +42,8 @@ case "$1 $2" in
       touch "$RUNNER_TEMP/refused"; echo "gh: $FAKE_REFUSAL" >&2; exit 1
     fi
     exit "${FAKE_PATCH_EXIT:-0}" ;;
+  "api repos/"*"/pulls/"*)  # the mergeable_state of the PR
+    echo "${FAKE_MERGEABLE_STATE:-clean}" ;;
   "api repos/"*"/comments") exit "${FAKE_COMMENT_EXIT:-0}" ;;
   "api repos/"*"/actions/runs?"*)  # FAKE_RUNS_BY_SHA: {"<sha>": {"workflow_runs": [...]}}
     if [ -n "${FAKE_RUNS_BY_SHA:-}" ]; then
@@ -312,10 +314,26 @@ class BumpConsumersMergeTest(StepTest):
         self.assertEqual((r.returncode, len(self.puts(r))), (0, 2), r.stderr + r.stdout)
         self.assertIn("have not reported", r.stdout)
 
+    def test_several_checks_not_reported_yet_are_retried(self):
+        r, _, _ = self.merge("success", FAKE_MERGE_EXIT="1", FAKE_MERGEABLE_STATE="unknown",
+                             FAKE_REFUSAL="3 of 3 required status checks are expected. (HTTP 405)")
+        self.assertEqual((r.returncode, len(self.puts(r))), (0, 2), r.stderr + r.stdout)
+
     def test_a_merge_refused_for_another_reason_fails(self):
         r, _, _ = self.merge("success", FAKE_MERGE_EXIT="1", FAKE_REFUSAL="Changes must be made through a queue")
         self.assertEqual((r.returncode, len(self.puts(r))), (1, 1), r.stderr + r.stdout)
         self.assertIn("::error::", r.stdout)
+
+    def test_a_branch_behind_is_updated_then_merged(self):
+        for refusal in ("3 of 3 required status checks are expected. (HTTP 405)",
+                        'Required status check "ci / gate" is expected. (HTTP 405)'):
+            with self.subTest(refusal=refusal):
+                r, _, _ = self.merge("success", FAKE_MERGE_EXIT="1", FAKE_REFUSAL=refusal, FAKE_MERGEABLE_STATE="behind")
+                self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+                update = ["api", "-X", "PUT", "repos/o/r/pulls/1/update-branch", "-f", "expected_head_sha=abc", "--silent"]
+                self.assertIn(update, self.puts(r))
+                # updated between the refused merge and the one that works
+                self.assertEqual([c[3].rsplit("/", 1)[1] for c in self.puts(r)], ["merge", "update-branch", "merge"])
 
     def test_a_failed_run_neither_comments_nor_merges(self):
         r, comments, merges = self.merge("success", "failure")
