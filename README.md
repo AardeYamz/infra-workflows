@@ -1,6 +1,7 @@
 # GitHub Actions Library (infra-workflows)
 
 [![Self-test](https://github.com/AardeYamz/infra-workflows/actions/workflows/selftest.yml/badge.svg)](https://github.com/AardeYamz/infra-workflows/actions/workflows/selftest.yml)
+[![codecov](https://codecov.io/gh/AardeYamz/infra-workflows/graph/badge.svg)](https://codecov.io/gh/AardeYamz/infra-workflows)
 [![Release](https://img.shields.io/github/v/release/AardeYamz/infra-workflows?sort=semver&logo=github)](https://github.com/AardeYamz/infra-workflows/releases/latest)
 [![Bump consumers](https://github.com/AardeYamz/infra-workflows/actions/workflows/bump-consumers.yml/badge.svg)](https://github.com/AardeYamz/infra-workflows/actions/workflows/bump-consumers.yml)
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/AardeYamz/infra-workflows/badge)](https://scorecard.dev/viewer/?uri=github.com/AardeYamz/infra-workflows)
