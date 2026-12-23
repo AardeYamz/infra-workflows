@@ -77,6 +77,12 @@ on:
         description: Timeout of each build job.
         type: number
         default: 15
+      harden-runner:
+        description: >-
+          Public repos only (ignored elsewhere): record the outbound connections of the jobs that install and run code,
+          with step-security/harden-runner in audit mode. Blocks nothing.
+        type: boolean
+        default: false
       runs-on:
         description: Runner label. Empty means the caller's vars.RUNNER, else ubuntu-26.04.
         type: string
@@ -137,7 +143,7 @@ jobs:
   # No secrets here, and PR code runs, so nothing in this job may hold a token.
   build:
     needs: list
-    if: needs.list.outputs.build != '[]'
+    if: needs.list.outputs.build != '[]' && !(inputs.harden-runner && github.event.repository.visibility == 'public')
     name: build (${{ matrix.pr.n }}, ${{ matrix.pr.sha }})   # preview-deploy.yml finds a failed build by this name
     runs-on: ${{ inputs.runs-on || vars.RUNNER || 'ubuntu-26.04' }}
     timeout-minutes: ${{ inputs.timeout-minutes }}
@@ -146,30 +152,35 @@ jobs:
       matrix:
         pr: ${{ fromJSON(needs.list.outputs.build) }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - &build-1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ matrix.pr.sha }}
           persist-credentials: false
 
-      - if: inputs.node-version != ''
+      - &build-2
+        if: inputs.node-version != ''
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ inputs.node-version }}
           package-manager-cache: false   # PR code runs in this job: no dependency cache to poison
 
-      - if: inputs.python-version != ''
+      - &build-3
+        if: inputs.python-version != ''
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: ${{ inputs.python-version }}
           cache: ''
 
-      - name: Install
+      - &build-4
+        name: Install
         if: inputs.install != ''
         env:
           INSTALL: ${{ inputs.install }}
         run: eval "$INSTALL"
 
-      - name: Build
+      - &build-5
+        name: Build
         env:
           BUILD: ${{ inputs.build }}
           PR: ${{ matrix.pr.n }}
@@ -177,7 +188,8 @@ jobs:
 
       # Named by PR and commit so later runs and preview-deploy.yml can find and reuse it. A PR that sits longer than the
       # retention is rebuilt by the next run.
-      - name: Upload the build
+      - &build-6
+        name: Upload the build
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: pr-${{ matrix.pr.n }}-${{ matrix.pr.sha }}
@@ -185,12 +197,35 @@ jobs:
           if-no-files-found: error
           retention-days: ${{ inputs.retention-days }}
 
+  # The same steps behind harden-runner. A job of its own: an action's pre-step runs even when the step's `if` is false.
+  build-hardened:
+    needs: list
+    if: needs.list.outputs.build != '[]' && inputs.harden-runner && github.event.repository.visibility == 'public'
+    name: build (${{ matrix.pr.n }}, ${{ matrix.pr.sha }})   # preview-deploy.yml finds a failed build by this name
+    runs-on: ${{ inputs.runs-on || vars.RUNNER || 'ubuntu-26.04' }}
+    timeout-minutes: ${{ inputs.timeout-minutes }}
+    strategy:
+      fail-fast: false   # one PR that does not build must not take the others down
+      matrix:
+        pr: ${{ fromJSON(needs.list.outputs.build) }}
+    steps:
+      - name: Harden runner
+        uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
+        with:
+          egress-policy: audit
+      - *build-1
+      - *build-2
+      - *build-3
+      - *build-4
+      - *build-5
+      - *build-6
+
   # Starts the deploy once this run's builds are done, including when some failed (those PRs get a "no preview" note) and
   # when nothing needed building (a closed PR drops out). Runs no PR code. Fork runs have a read-only token and cannot
   # dispatch; the next run of anyone else publishes their state.
   deploy:
-    needs: [list, build]
-    if: ${{ inputs.dispatch && !cancelled() && needs.list.result == 'success' && needs.build.result != 'cancelled' }}
+    needs: [list, build, build-hardened]
+    if: ${{ inputs.dispatch && !cancelled() && needs.list.result == 'success' && needs.build.result != 'cancelled' && needs.build-hardened.result != 'cancelled' }}
     runs-on: ${{ inputs.runs-on || vars.RUNNER || 'ubuntu-26.04' }}
     timeout-minutes: 5
     permissions:
