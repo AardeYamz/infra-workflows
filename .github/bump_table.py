@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """Keeps bump-consumers.yml's table (repo, PR, hash, status) in one issue, filled in as each bump job finishes.
 
-Env: GH_TOKEN, REPO (owner/name), RUN_ID, TAG, REPOS (the matrix JSON), SERVER_URL. `--watch` polls until every
-bump job is done; without it the table is written once, to the issue and to the run summary.
+The issue is in the private TRACKER_REPO, so the table is not shown on this public repo.
+
+Env: GH_TOKEN (reads the run), REPO (owner/name), TRACKER_REPO, TRACKER_TOKEN (writes the issue), RUN_ID, TAG, REPOS
+(the matrix JSON), SERVER_URL. `--watch` polls until every bump job is done; without it the table is written once.
 """
 import json
 import os
@@ -15,16 +17,18 @@ TITLE = "Bump consumers status"
 NOTE = "bump-row"  # the title of the annotation each bump job leaves
 NOTICE = "**Perpetual tracker: keep this issue open.** Each Bump consumers run rewrites this description."
 POLL_SECONDS = 20
-WATCH_MINUTES = 140  # past the bump jobs' own timeout
+WATCH_MINUTES = 55  # the tracker token lives an hour; the summary job writes the final table with a new one
 
 
-def api(path, *args):
-    out = subprocess.run(["gh", "api", path, *args], check=True, capture_output=True, text=True, encoding="utf-8")
+def api(path, *args, token=None):
+    env = {**os.environ, "GH_TOKEN": token} if token else None
+    out = subprocess.run(["gh", "api", path, *args], check=True, capture_output=True, text=True, encoding="utf-8",
+                         env=env)
     return out.stdout
 
 
-def lines(path, jq):
-    return [json.loads(line) for line in api(path, "--paginate", "--jq", jq).splitlines() if line]
+def lines(path, jq, token=None):
+    return [json.loads(line) for line in api(path, "--paginate", "--jq", jq, token=token).splitlines() if line]
 
 
 def read_jobs(repo, run_id):
@@ -71,17 +75,18 @@ def table(rows_, owner_url, tag, run_url, run_id):
     return "\n".join(out) + "\n"
 
 
-def publish(repo, body, run_id):
-    """Writes the issue, unless a newer run has it. Only an issue the workflow itself opened is used."""
-    found = lines(f"repos/{repo}/issues?state=open&creator=github-actions%5Bbot%5D&per_page=100",
-                  f'.[] | select(.title == "{TITLE}" and (.pull_request | not)) | {{number, body}} | tojson')
+def publish(repo, body, run_id, token):
+    """Writes the issue, unless a newer run has it. Only an issue a bot opened is used."""
+    found = lines(f"repos/{repo}/issues?state=open&per_page=100",
+                  f'.[] | select(.title == "{TITLE}" and .user.type == "Bot" and (.pull_request | not))'
+                  ' | {number, body} | tojson', token=token)
     if not found:
-        api(f"repos/{repo}/issues", "-f", f"title={TITLE}", "-f", f"body={body}", "--silent")
+        api(f"repos/{repo}/issues", "-f", f"title={TITLE}", "-f", f"body={body}", "--silent", token=token)
         return
     newer = re.match(r"<!-- run:(\d+) -->", found[0]["body"] or "")
     if (newer and int(newer[1]) > int(run_id)) or found[0]["body"] == body:
         return
-    api(f"repos/{repo}/issues/{found[0]['number']}", "-X", "PATCH", "-f", f"body={body}", "--silent")
+    api(f"repos/{repo}/issues/{found[0]['number']}", "-X", "PATCH", "-f", f"body={body}", "--silent", token=token)
 
 
 def main(watch):
@@ -105,11 +110,7 @@ def main(watch):
         try:
             state = rows(names, read_jobs(repo, run_id), note)
             body = table(state, owner_url, tag, run_url, run_id)
-            if not watch:
-                # The summary first: it must not depend on the issue being writable.
-                with open(env["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
-                    summary.write(body)
-            publish(repo, body, run_id)
+            publish(env["TRACKER_REPO"], body, run_id, env["TRACKER_TOKEN"])
             if not watch or all(status not in ("pending", "running") for _, status, _ in state):
                 return
         except subprocess.CalledProcessError as error:
@@ -117,7 +118,8 @@ def main(watch):
             if not watch:
                 raise
         if time.monotonic() > deadline:
-            sys.exit("::error::the bump jobs did not finish in time")
+            print("::notice::stopped watching; the summary job writes the final table", flush=True)
+            return
         time.sleep(POLL_SECONDS)
 
 
