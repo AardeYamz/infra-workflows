@@ -45,6 +45,9 @@ name: CI
 # Entry fields: name, run (required); install, node-version, python-version, node-cache, python-cache,
 # cache-dependency-path, timeout-minutes (optional; they default to the inputs of the same name). `test` and `tests` can be used together.
 #
+# harden-runner (opt-in, `harden-runner: true`, public repos only): the test jobs run as `ci / test-hardened` and
+# `ci / tests-hardened (<name>)` behind step-security/harden-runner in audit mode. Require `ci / gate`, not `ci / test`.
+#
 # Check names are `ci / <job>` (e.g. `ci / test`, `ci / lint`, `ci / scan`). Leave `test` empty for a repo with no tests.
 #
 # Branch limit (opt-in, `branch-limit: true`, `max-branches` default 40): a nested branch-limit.yml job on pull requests,
@@ -245,6 +248,12 @@ on:
           sast codeql dependency-review branch-limit test tests). Empty means every job the caller turned on.
         type: string
         default: ''
+      harden-runner:
+        description: >-
+          Public repos only (ignored elsewhere): record the outbound connections of the jobs that install and run code,
+          with step-security/harden-runner in audit mode. Blocks nothing.
+        type: boolean
+        default: false
       timeout-minutes:
         description: Timeout of the test job.
         type: number
@@ -732,7 +741,7 @@ jobs:
   # One job per entry of `tests`, all in parallel; one failure does not cancel the others, so a run shows every failure.
   tests:
     needs: changes
-    if: inputs.tests != '' && needs.changes.outputs.code == 'true'
+    if: inputs.tests != '' && needs.changes.outputs.code == 'true' && !(inputs.harden-runner && github.event.repository.visibility == 'public')
     name: tests (${{ matrix.name }})
     runs-on: ${{ inputs.runs-on || vars.RUNNER || 'ubuntu-26.04' }}
     timeout-minutes: ${{ matrix.timeout-minutes || inputs.timeout-minutes }}
@@ -743,77 +752,130 @@ jobs:
       matrix:
         include: ${{ fromJSON(inputs.tests || '[]') }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - &tests-1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - if: matrix.node-version || inputs.node-version != ''
+      - &tests-2
+        if: matrix.node-version || inputs.node-version != ''
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ matrix.node-version || inputs.node-version }}
           cache: ${{ matrix.node-cache || inputs.node-cache }}
           cache-dependency-path: ${{ matrix.cache-dependency-path || inputs.cache-dependency-path }}
 
-      - if: matrix.python-version || inputs.python-version != ''
+      - &tests-3
+        if: matrix.python-version || inputs.python-version != ''
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: ${{ matrix.python-version || inputs.python-version }}
           cache: ${{ matrix.python-cache || inputs.python-cache }}
           cache-dependency-path: ${{ matrix.cache-dependency-path || inputs.cache-dependency-path }}
 
-      - name: Install
+      - &tests-4
+        name: Install
         if: matrix.install || inputs.install != ''
         env:
           INSTALL: ${{ matrix.install || inputs.install }}
         run: eval "$INSTALL"
 
-      - name: Test
+      - &tests-5
+        name: Test
         env:
           TEST: ${{ matrix.run }}
         run: eval "$TEST"
 
+  # The same steps behind harden-runner. A job of its own: an action's pre-step runs even when the step's `if` is false.
+  tests-hardened:
+    needs: changes
+    if: inputs.tests != '' && needs.changes.outputs.code == 'true' && inputs.harden-runner && github.event.repository.visibility == 'public'
+    name: tests (${{ matrix.name }})
+    runs-on: ${{ inputs.runs-on || vars.RUNNER || 'ubuntu-26.04' }}
+    timeout-minutes: ${{ matrix.timeout-minutes || inputs.timeout-minutes }}
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(inputs.tests || '[]') }}
+    steps:
+      - name: Harden runner
+        uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
+        with:
+          egress-policy: audit
+      - *tests-1
+      - *tests-2
+      - *tests-3
+      - *tests-4
+      - *tests-5
+
   test:
     needs: changes
-    if: inputs.test != '' && needs.changes.outputs.code == 'true'
+    if: inputs.test != '' && needs.changes.outputs.code == 'true' && !(inputs.harden-runner && github.event.repository.visibility == 'public')
     runs-on: ${{ inputs.runs-on || vars.RUNNER || 'ubuntu-26.04' }}
     timeout-minutes: ${{ inputs.timeout-minutes }}
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - &test-1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - if: inputs.node-version != ''
+      - &test-2
+        if: inputs.node-version != ''
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ inputs.node-version }}
           cache: ${{ inputs.node-cache }}
           cache-dependency-path: ${{ inputs.cache-dependency-path }}
 
-      - if: inputs.python-version != ''
+      - &test-3
+        if: inputs.python-version != ''
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: ${{ inputs.python-version }}
           cache: ${{ inputs.python-cache }}
           cache-dependency-path: ${{ inputs.cache-dependency-path }}
 
-      - name: Install
+      - &test-4
+        name: Install
         if: inputs.install != ''
         env:
           INSTALL: ${{ inputs.install }}
         run: eval "$INSTALL"
 
-      - name: Test
+      - &test-5
+        name: Test
         env:
           TEST: ${{ inputs.test }}
         run: eval "$TEST"
+
+  # The same steps behind harden-runner. A job of its own: an action's pre-step runs even when the step's `if` is false.
+  test-hardened:
+    needs: changes
+    if: inputs.test != '' && needs.changes.outputs.code == 'true' && inputs.harden-runner && github.event.repository.visibility == 'public'
+    runs-on: ${{ inputs.runs-on || vars.RUNNER || 'ubuntu-26.04' }}
+    timeout-minutes: ${{ inputs.timeout-minutes }}
+    permissions:
+      contents: read
+    steps:
+      - name: Harden runner
+        uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
+        with:
+          egress-policy: audit
+      - *test-1
+      - *test-2
+      - *test-3
+      - *test-4
+      - *test-5
 
   # The one check to require. Runs even when a job fails or is cancelled (always()), and only passes when every required
   # job succeeded, so an unfinished or failed job can never be merged past.
   gate:
     if: always()
-    needs: [lint, scan, codeql, dependency-review, branch-limit, changes, test, tests]
+    needs: [lint, scan, codeql, dependency-review, branch-limit, changes, test, test-hardened, tests, tests-hardened]
     runs-on: ${{ inputs.runs-on || vars.RUNNER || 'ubuntu-26.04' }}
     timeout-minutes: 5
     permissions:
@@ -847,8 +909,8 @@ jobs:
       RESULT_DEPENDENCY_REVIEW: ${{ needs.dependency-review.result }}
       RESULT_BRANCH_LIMIT: ${{ needs.branch-limit.result }}
       RESULT_CHANGES: ${{ needs.changes.result }}
-      RESULT_TEST: ${{ needs.test.result }}
-      RESULT_TESTS: ${{ needs.tests.result }}
+      RESULT_TEST: ${{ needs.test.result != 'skipped' && needs.test.result || needs.test-hardened.result }}
+      RESULT_TESTS: ${{ needs.tests.result != 'skipped' && needs.tests.result || needs.tests-hardened.result }}
     steps:
       - name: Every required job succeeded
         shell: bash
