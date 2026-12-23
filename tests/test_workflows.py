@@ -853,13 +853,16 @@ class DriftIssueTest(StepTest):
     workflow = "terraform-drift.yml"
 
     def report(self, status, issues):
-        """Runs the Terraform job's report step (the OpenTofu one differs only in wording)."""
+        """Runs the report step of drift-issue, with each job's inputs."""
+        with open(os.path.join(WORKFLOWS, "..", "..", "drift-issue", "action.yml"), encoding="utf-8") as f:
+            script = textwrap.dedent(f.read().split("      run: |\n", 1)[1])
         with open(os.path.join(WORKFLOWS, self.workflow), encoding="utf-8") as f:
-            blocks = re.findall(r"^      - name: Report in an issue\n.*?^        run: \|\n((?:          [^\n]*\n|\n)+)", f.read(), re.M | re.S)
-        self.assertEqual(len(blocks), 2)
-        for block in blocks:
+            tools = re.findall(r"uses: \$/drift-issue\n.*?tool: (\S+)", f.read(), re.S)
+        self.assertEqual(tools, ["Terraform", "OpenTofu"])
+        for tool in tools:
             # Two pages, as `gh api --paginate` may print them.
-            r = self.run_script('echo plan > "$RUNNER_TEMP/plan.txt"\n' + textwrap.dedent(block), STATUS=status, TF_DIR="terraform",
+            r = self.run_script('echo plan > "$RUNNER_TEMP/plan.txt"\n' + script, STATUS=status, TF_DIR="terraform", TOOL=tool,
+                                PLAN_COMMAND="x", WAITING="x", REMEDY="x",
                                 RUN_URL="u", OWNER="me", GITHUB_REPOSITORY="o/r", FAKE_ISSUES="[]" + json.dumps(issues))
             self.assertEqual(r.returncode, 0, r.stderr)
             yield r

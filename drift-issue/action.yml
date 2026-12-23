@@ -1,0 +1,73 @@
+name: Drift issue
+description: >-
+  Keep one issue about a plan's pending changes: open or edit it on drift, close it on a clean plan. Reads the plan's output
+  from $RUNNER_TEMP/plan.txt. Needs `issues` write.
+inputs:
+  status:
+    description: Exit code of the plan run with -detailed-exitcode.
+    required: true
+  directory:
+    description: Terraform root directory, named in the issue's title.
+    required: true
+  tool:
+    description: Tool name in the title and body.
+    required: true
+  command:
+    description: Its command, for the error message.
+    required: true
+  waiting:
+    description: What a merged change still waits for.
+    required: true
+  remedy:
+    description: How to act on a waiting change.
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Report in an issue
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        GH_REPO: ${{ github.repository }}
+        OWNER: ${{ github.repository_owner }}
+        STATUS: ${{ inputs.status }}
+        TF_DIR: ${{ inputs.directory }}
+        TOOL: ${{ inputs.tool }}
+        PLAN_COMMAND: ${{ inputs.command }}
+        WAITING: ${{ inputs.waiting }}
+        REMEDY: ${{ inputs.remedy }}
+        RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+      run: |
+        if [ "$STATUS" != 0 ] && [ "$STATUS" != 2 ]; then
+          echo "::error::$PLAN_COMMAND plan exited $STATUS, so drift is unknown; see the log."
+          exit 1
+        fi
+        title="$TOOL drift: $TF_DIR"
+        # Listed over REST: `gh issue list --author` searches, and did not return the workflow's own open issues (#239).
+        number=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues?state=open&creator=github-actions%5Bbot%5D&per_page=100" |
+          jq -rs --arg t "$title" '[.[][] | select(.title == $t and (.pull_request | not)) | .number] | first // empty')
+        if [ "$STATUS" = 0 ]; then
+          echo "No drift." | tee -a "$GITHUB_STEP_SUMMARY"
+          if [ -n "$number" ]; then
+            gh issue close "$number" --comment "A later check found no changes: $RUN_URL"
+          fi
+          exit 0
+        fi
+        body="$RUNNER_TEMP/issue.md"
+        {
+          echo "The plan of the default branch has pending changes ([run]($RUN_URL))."
+          echo
+          echo "Either the live system was changed outside $TOOL, or a merged change still waits $WAITING."
+          echo "Fix it in code or $REMEDY. Check before applying: an apply reverts manual edits."
+          echo
+          echo '````'
+          tail -c 60000 "$RUNNER_TEMP/plan.txt"
+          echo
+          echo '````'
+        } > "$body"
+        if [ -n "$number" ]; then
+          gh issue edit "$number" --body-file "$body"
+        else
+          gh issue create --title "$title" --body-file "$body" --assignee "$OWNER"
+        fi
+        echo "::warning::Drift found; see the issue \"$title\"."
