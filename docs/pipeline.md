@@ -40,7 +40,7 @@ After editing one, run `d2 --layout elk --pad 20 docs/<name>.d2 docs/<name>.svg`
 
 ### The gate
 
-A failed or cancelled job always fails `ci / gate`. The caller's `required` input (space-separated: `diagrams actionlint zizmor gitleaks osv-scanner sast codeql dependency-review branch-limit test tests`) names the jobs that must also succeed; empty means every job the caller turned on. A required job may be skipped only when:
+A failed or cancelled job always fails `ci / gate`. The caller's `required` input (space-separated: `diagrams actionlint zizmor gitleaks osv-scanner sast codeql dependency-review branch-limit test tests`) names the jobs that must also succeed; empty means every job the caller turned on. With `require-private: true` the gate also fails unless the repo is private. A required job may be skipped only when:
 
 | Skipped job | Passes when |
 |---|---|
