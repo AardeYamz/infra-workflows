@@ -2,7 +2,7 @@ name: Terraform plan
 
 # A pull request's plan as one comment, emails redacted. OpenTofu plans every time, so the fallback is proven on each PR;
 # HCP plans too while it is the engine:
-#   terraform   a speculative plan in HCP Terraform
+#   terraform   a speculative plan in HCP Terraform (unless speculative-plan is false)
 #   tofu        OpenTofu against the state on the runner, unlocked, with read-only tokens (https://github.com/AardeYamz/infra-dns/blob/main/docs/opentofu-setup.md)
 on:
   workflow_call:
@@ -11,6 +11,10 @@ on:
         description: Which job runs - terraform (HCP, the primary) or tofu (the fallback), as terraform-engine.yml says.
         type: string
         default: terraform
+      speculative-plan:
+        description: Also plan in HCP Terraform while it is the engine. That plan reads the workspace's variables, write tokens included; false leaves only OpenTofu's, with read-only tokens.
+        type: boolean
+        default: true
       directory:
         description: Terraform root directory (the one with the cloud block).
         type: string
@@ -71,7 +75,7 @@ permissions:
 jobs:
   terraform:
     name: Terraform
-    if: inputs.engine == 'terraform' && (github.event_name == 'pull_request')
+    if: inputs.speculative-plan && inputs.engine == 'terraform' && github.event_name == 'pull_request'
     runs-on: ${{ inputs.runs-on || vars.RUNNER || 'ubuntu-26.04' }}
     permissions:
       contents: read
