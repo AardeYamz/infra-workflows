@@ -1,0 +1,6 @@
+[run]
+relative_files = true
+# The tests run most scripts as subprocesses.
+patch = subprocess
+source = .
+omit = tests/*
