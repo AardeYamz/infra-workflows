@@ -721,6 +721,18 @@ class GateTest(StepTest):
         self.assertEqual(self.gate_with(REQUIRED="branch-limit", RESULT_BRANCH_LIMIT="skipped"), 1)
         self.assertEqual(self.gate_with(REQUIRED="test", RESULT_TEST="success", RESULT_BRANCH_LIMIT="skipped"), 0)
 
+    def test_require_private(self):
+        # A shell function stands in for gh; `error` is a failed API call.
+        script = 'gh() { [ "$PRIVATE" = error ] && return 1; echo "$PRIVATE"; }\n' + textwrap.dedent(
+            step(self.workflow, "Every required job succeeded").split("        run: |\n", 1)[1])
+        env = {f"ENABLED_{j}": "false" for j in self.JOBS}
+        env.update({f"RESULT_{j}": "skipped" for j in self.JOBS}, RESULT_CHANGES="skipped", REQUIRED="", EVENT="pull_request",
+                   CODE="", GITHUB_REPOSITORY="o/r", REQUIRE_PRIVATE="true")
+        self.assertEqual(self.run_script(script, PRIVATE="true", **env).returncode, 0)
+        self.assertEqual(self.run_script(script, PRIVATE="false", **env).returncode, 1)
+        self.assertNotEqual(self.run_script(script, PRIVATE="error", **env).returncode, 0)
+        self.assertEqual(self.run_script(script, PRIVATE="false", **{**env, "REQUIRE_PRIVATE": "false"}).returncode, 0)
+
     def test_a_finding_blocks(self):
         self.assertEqual(self.gate("true", "failure"), 1)
 
