@@ -143,8 +143,7 @@ jobs:
           token: ${{ steps.broker.outputs.token }}
           persist-credentials: false
 
-      # This repo replaces AardeYamz/workflows (docs/naming.md in dev-repos): pins on either name are moved to this one. Only
-      # full 40-character SHA pins are rewritten. The tag check is here, not in `release`: re-running failed jobs does not run
+      # Only full 40-character SHA pins are rewritten. The tag check is here, not in `release`: re-running failed jobs does not run
       # `release` again, and it must stop the job, or create-pull-request would close the open bump PR.
       - name: Repin the shared workflows
         env:
@@ -165,7 +164,7 @@ jobs:
             shopt -s nullglob
             files=(.github/workflows/*.yml .github/workflows/*.yaml)
             [ ${#files[@]} -gt 0 ] || exit 0
-            perl -pi -e 's{AardeYamz/(?:infra-)?workflows/([\w./-]+@)[0-9a-f]{40}( +# +)v\d+\.\d+\.\d+}{AardeYamz/infra-workflows/$1$ENV{SHA}$2$ENV{TAG}}g' "${files[@]}"
+            perl -pi -e 's{AardeYamz/infra-workflows/([\w./-]+@)[0-9a-f]{40}( +# +)v\d+\.\d+\.\d+}{AardeYamz/infra-workflows/$1$ENV{SHA}$2$ENV{TAG}}g' "${files[@]}"
 
       - id: pr
         uses: peter-evans/create-pull-request@197560e40247a4a511e4a792e6dbcfbcabd37b03 # v8.1.4

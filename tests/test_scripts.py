@@ -48,21 +48,21 @@ class SyntaxTest(unittest.TestCase):
 
 class BumpConsumersTest(unittest.TestCase):
     @unittest.skipUnless(shutil.which("perl") and shutil.which("bash"), "Perl or bash not installed")
-    def test_pin_rewrite_moves_both_repo_names_to_the_new_one(self):
-        """Runs the rewrite line of bump-consumers.yml on pins under the old and the new name: both end up on the new one."""
+    def test_pin_rewrite_moves_only_full_sha_pins_of_this_repo(self):
+        """Runs the rewrite line of bump-consumers.yml on SHA pins of this repo, another repo and a tag."""
         with open(os.path.join(REPO, ".github", "workflows", "bump-consumers.yml"), encoding="utf-8") as f:
             (cmd,) = [line.strip() for line in f if line.strip().startswith("perl -pi -e")]
         old, new = "a" * 40, "b" * 40
         pin = "    uses: AardeYamz/{}/.github/workflows/ci.yml@{} # {}\n"
-        other = pin.format("other-workflows", old, "v1.0.0") + "    uses: AardeYamz/workflows/.github/workflows/ci.yml@v1\n"
+        other = pin.format("other-workflows", old, "v1.0.0") + "    uses: AardeYamz/infra-workflows/.github/workflows/ci.yml@v1\n"
         with tempfile.TemporaryDirectory() as tmp:
             path = os.path.join(tmp, "ci.yml")
             with open(path, "w", encoding="utf-8") as f:
-                f.write(pin.format("workflows", old, "v1.0.0") + pin.format("infra-workflows", old, "v1.0.0") + other)
+                f.write(pin.format("infra-workflows", old, "v1.0.0") + other)
             env = dict(os.environ, SHA=new, TAG="v2.0.0")
             subprocess.run(["bash", "-c", 'files=("$1"); ' + cmd, "bash", path], env=env, check=True)
             with open(path, encoding="utf-8") as f:
-                self.assertEqual(f.read(), pin.format("infra-workflows", new, "v2.0.0") * 2 + other)
+                self.assertEqual(f.read(), pin.format("infra-workflows", new, "v2.0.0") + other)
 
 
 class WorktreesCliTest(unittest.TestCase):
