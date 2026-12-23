@@ -173,7 +173,7 @@ Besides actions (pinned by SHA in each `uses:`). Change the version in the file 
 | Tool | Version | Pinned in |
 |---|---|---|
 | gitleaks | `8.30.1` | [`ci.yml`](.github/workflows/ci.yml) |
-| Opengrep | `2.1.0` | [`ci.yml`](.github/workflows/ci.yml) |
+| Opengrep | `2.2.0` | [`ci.yml`](.github/workflows/ci.yml) |
 | semgrep-rules | `a5ad1714f00c` | [`ci.yml`](.github/workflows/ci.yml) |
 | osv-scanner | `2.7.1` | [`ci.yml`](.github/workflows/ci.yml) |
 | actionlint | `1.7.12` | [`actionlint`](actionlint/action.yml) |

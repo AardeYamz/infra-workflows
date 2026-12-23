@@ -464,9 +464,9 @@ jobs:
         if: ${{ !cancelled() && steps.checkout.outcome == 'success' && inputs.sast }}
         shell: bash
         env:
-          VERSION: 2.1.0
-          SHA256_X64: d6a68a84c01a3d8ee933f60847decf1b4d0fd7791a26833b32b95922baf28974 # opengrep_linux_x86
-          SHA256_ARM64: 3abfc87d66f208efd143a1b408d489af934cea7d9968ab1f37dca001f9886092 # opengrep_linux_aarch64
+          VERSION: 2.2.0
+          SHA256_X64: c5c4eaa125fb86348107e90faedee4fb8dfcd69b02eede3d035a7dd798e73a74 # opengrep_linux_x86
+          SHA256_ARM64: 135a399a546e555f386dec49fd66ccd4a569245d0e304b0109974c98d97470ca # opengrep_linux_aarch64
           RULES_SHA: a5ad1714f00c9f7fde980cab0ea1d6dc6d414fd2 # semgrep/semgrep-rules, 2026-11-10
         run: |
           case "$(uname -m)" in
