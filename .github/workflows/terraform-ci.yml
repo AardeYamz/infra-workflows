@@ -26,6 +26,10 @@ on:
         description: Root directory (the one with the cloud block).
         type: string
         default: terraform
+      speculative-plan:
+        description: false skips HCP's plan on PRs, which reads the workspace's write tokens. OpenTofu's read-only plan still runs.
+        type: boolean
+        default: true
       state-directory:
         description: Folder on the runner that holds the fallback state.
         type: string
@@ -86,6 +90,7 @@ jobs:
     uses: ./.github/workflows/terraform-plan.yml
     with:
       engine: ${{ needs.engine.outputs.engine }}
+      speculative-plan: ${{ inputs.speculative-plan }}
       directory: ${{ inputs.directory }}
       state-directory: ${{ inputs.state-directory }}
       tailscale-client-id: ${{ vars.TAILSCALE_PLAN_CLIENT_ID }}
