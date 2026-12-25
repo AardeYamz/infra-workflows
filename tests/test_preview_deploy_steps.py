@@ -64,10 +64,19 @@ class PreviewStepsTest(unittest.TestCase):
         for name, text in (("live.txt", "1 abc\n2 def\n3 ghi\n"), ("skipped.txt", "")):
             with open(os.path.join(self.tmp, name), "w", encoding="utf-8") as f:
                 f.write(text)
-        r = self.run_step("Comment the preview links", URL="https://x/{n}")
+        r = self.run_step("Comment the preview links", URL="https://x/{n}", PROVIDER="")
         self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
         self.assertIn("Could not comment the preview link on: #2", self.read("summary"))
         self.assertIn("pr comment 3", self.read("calls"))
+
+    def test_the_comment_says_deployed_except_on_pages(self):
+        for name, text in (("live.txt", "1 abc\n"), ("skipped.txt", "")):
+            with open(os.path.join(self.tmp, name), "w", encoding="utf-8") as f:
+                f.write(text)
+        for provider, says in (("cloudflare", "(deployed `abc`)"), ("pages", "(built `abc`, live in a few minutes)")):
+            r = self.run_step("Comment the preview links", URL="https://x/{n}", PROVIDER=provider)
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            self.assertIn(f"**Preview:** https://x/1 {says}", self.read("calls").splitlines()[-1])
 
 
 if __name__ == "__main__":
