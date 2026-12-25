@@ -808,7 +808,7 @@ jobs:
           python-cache: ${{ matrix.python-cache || inputs.python-cache }}
           cache-dependency-path: ${{ matrix.cache-dependency-path || inputs.cache-dependency-path }}
           install: ${{ matrix.install || inputs.install }}
-          run: ${{ matrix.run }}
+          command: ${{ matrix.run }}
 
   # The same steps behind harden-runner. A job of its own: an action's pre-step runs even when the step's `if` is false.
   tests-hardened:
@@ -854,7 +854,7 @@ jobs:
           python-cache: ${{ inputs.python-cache }}
           cache-dependency-path: ${{ inputs.cache-dependency-path }}
           install: ${{ inputs.install }}
-          run: ${{ inputs.test }}
+          command: ${{ inputs.test }}
 
   # The same steps behind harden-runner. A job of its own: an action's pre-step runs even when the step's `if` is false.
   test-hardened:

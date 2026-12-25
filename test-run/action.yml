@@ -27,7 +27,7 @@ inputs:
   install:
     description: Install command. Empty for none.
     default: ''
-  run:
+  command:   # not `run`: the sast rules would read `run: ${{ inputs.x }}` in a caller as a shell step
     description: Command to run after the install. Empty for none.
     default: ''
 
@@ -58,8 +58,8 @@ runs:
       run: eval "$INSTALL"
 
     - name: Run
-      if: inputs.run != ''
+      if: inputs.command != ''
       shell: bash -e {0}
       env:
-        RUN: ${{ inputs.run }}
-      run: eval "$RUN"
+        COMMAND: ${{ inputs.command }}
+      run: eval "$COMMAND"

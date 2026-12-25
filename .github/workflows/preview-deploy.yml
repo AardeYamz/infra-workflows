@@ -197,7 +197,7 @@ jobs:
           package-manager-cache: false   # the default branch's cache scope; nothing here may restore one
           python-version: ${{ inputs.python-version }}
           install: ${{ inputs.main-build != '' && inputs.install || '' }}
-          run: ${{ inputs.main-build }}
+          command: ${{ inputs.main-build }}
 
       - name: Check the output
         env:
