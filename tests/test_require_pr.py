@@ -21,18 +21,27 @@ def script():
 
 
 class RequirePr(unittest.TestCase):
-    def run_with(self, merged):
+    def run_with(self, merged, lag=0):
         with tempfile.TemporaryDirectory() as tmp:
             gh = Path(tmp) / "gh"
             # `compare` lists one commit; `commits/<sha>/pulls` says how many merged PRs it has
-            gh.write_text(f'#!/bin/sh\ncase "$*" in *compare*) echo abcdef1234 ;; *) echo {merged} ;; esac\n')
+            # the first `lag` lookups find nothing, as just after a merge
+            gh.write_text(f'#!/bin/sh\ncase "$*" in *compare*) echo abcdef1234; exit ;; esac\n'
+                          f'echo >> "{Path(tmp).as_posix()}/calls"\n'
+                          f'[ $(wc -l < "{Path(tmp).as_posix()}/calls") -gt {lag} ] && echo {merged} || echo 0\n')
             gh.chmod(0o755)
+            sleep = Path(tmp) / "sleep"  # no real waiting
+            sleep.write_text("#!/bin/sh\n")
+            sleep.chmod(0o755)
             env = dict(os.environ, PATH=f"{tmp}{os.pathsep}{os.environ['PATH']}", GITHUB_REPOSITORY="o/r",
                        GITHUB_SHA="b", BEFORE="a", BRANCH="main")
             return subprocess.run(["bash", "-e", "-o", "pipefail", "-c", script()], env=env, capture_output=True, text=True)
 
     def test_merged_pr_passes(self):
         self.assertEqual(self.run_with(1).returncode, 0)
+
+    def test_late_link_to_the_pr_passes(self):
+        self.assertEqual(self.run_with(1, lag=2).returncode, 0)
 
     def test_direct_push_fails(self):
         r = self.run_with(0)
