@@ -2,7 +2,7 @@
 version: 2
 updates:
   - package-ecosystem: github-actions
-    directories: ["/", "/mermaid-lint", "/d2-lint", "/deploy-cloudflare", "/iac-cli", "/test-run"]
+    directories: ["/", "/mermaid-lint", "/d2-lint", "/prettier", "/deploy-cloudflare", "/iac-cli", "/test-run"]
     schedule:
       interval: weekly
       day: monday
@@ -17,7 +17,7 @@ updates:
       codeql-action:
         patterns: ["github/codeql-action", "github/codeql-action/*"]
   - package-ecosystem: npm
-    directories: ["/mermaid-lint", "/d2-lint"]
+    directories: ["/mermaid-lint", "/d2-lint", "/prettier"]
     schedule:
       interval: weekly
       day: monday

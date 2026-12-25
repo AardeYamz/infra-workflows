@@ -48,7 +48,7 @@ jobs:
           code=false
           while IFS= read -r f; do
             case "$f" in
-              tests/*|mermaid-lint/*|d2-lint/*) code=true ;;
+              tests/*|mermaid-lint/*|d2-lint/*|prettier/*) code=true ;;
               *.md|docs/*|LICENSE|.gitignore) ;;
               *) code=true ;;
             esac
@@ -67,6 +67,16 @@ jobs:
           persist-credentials: false
       - uses: ./mermaid-lint
       - uses: ./d2-lint
+      - name: Prettier fails on an unformatted file
+        shell: bash
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund --prefix prettier
+          p=prettier/node_modules/prettier/bin/prettier.cjs
+          dir=$(mktemp -d)
+          printf 'const a = 1;\n' > "$dir/good.js"
+          printf 'const   a=1\n' > "$dir/bad.js"
+          node "$p" --check "$dir/good.js"
+          if node "$p" --check "$dir/bad.js"; then echo "::error::Prettier passed an unformatted file"; exit 1; fi
       # The venv sees the system packages, so the tests find what they did without it.
       - name: Script tests
         run: |
