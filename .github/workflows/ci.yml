@@ -73,10 +73,10 @@ name: CI
 # Gate: the last job, `ci / gate`, waits for every other job and fails unless every required one succeeded, so a repo can
 # require the single check `ci / gate` and never merge with a job unfinished, failed, cancelled or silently skipped.
 # By default every job the caller turned on is required. Narrow it per repo with `required`, a space-separated list of job
-# names (diagrams actionlint zizmor gitleaks osv-scanner sast codeql dependency-review branch-limit test tests), e.g.
+# names (diagrams prettier actionlint zizmor gitleaks osv-scanner sast codeql dependency-review branch-limit test tests), e.g.
 # `required: diagrams actionlint test`. A required job must succeed; the only skips that count as passed are `test` and
 # `tests` on a docs-only PR, lint and tests on a pins-only merge, `dependency-review` outside a PR, and `branch-limit`
-# outside a PR. `diagrams`, `actionlint` and `zizmor` all stand for the `lint` job; `gitleaks`, `osv-scanner` and `sast` are
+# outside a PR. `diagrams`, `prettier`, `actionlint` and `zizmor` all stand for the `lint` job; `gitleaks`, `osv-scanner` and `sast` are
 # steps of the `scan` job, each with its own result, and a failure of `scan` itself (its checkout) always fails the gate.
 #
 # Secrets: `gitleaks` scans the commits a run adds (a PR's commits; a push's new commits; the whole history on a manual or
@@ -110,6 +110,12 @@ on:
         default: true
       d2:
         description: Lint D2 diagrams too.
+        type: boolean
+        default: false
+      prettier:
+        description: >-
+          Check formatting with Prettier (the version pinned in prettier/). The repo's own Prettier config and
+          .prettierignore apply; without a config, Prettier's defaults.
         type: boolean
         default: false
       workflow-lint:
@@ -250,7 +256,7 @@ on:
         default: ''
       required:
         description: >-
-          Space-separated jobs that must succeed for `ci / gate` to pass (diagrams actionlint zizmor gitleaks osv-scanner
+          Space-separated jobs that must succeed for `ci / gate` to pass (diagrams prettier actionlint zizmor gitleaks osv-scanner
           sast codeql dependency-review branch-limit test tests). Empty means every job the caller turned on.
         type: string
         default: ''
@@ -312,7 +318,7 @@ jobs:
   # does not stop the next. diagram-lint.yml, actionlint.yml and zizmor.yml do the same for callers that want one of them.
   lint:
     # No `needs:`: waiting for `changes` delayed every pull request. On a tested pins-only merge the job skips its steps.
-    if: inputs.diagrams || inputs.workflow-lint || inputs.zizmor || inputs.d2-check
+    if: inputs.diagrams || inputs.workflow-lint || inputs.zizmor || inputs.d2-check || inputs.prettier
     runs-on: ${{ inputs.runs-on || vars.RUNNER || 'ubuntu-26.04' }}
     timeout-minutes: 15
     permissions:
@@ -334,7 +340,7 @@ jobs:
         if: inputs.diagrams && steps.pins.outputs.pin_only != 'true'
         uses: $/diagram-changes
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: steps.pins.outputs.pin_only != 'true' && (inputs.workflow-lint || inputs.zizmor || inputs.d2-check || steps.diagrams.outputs.lint == 'true')
+        if: steps.pins.outputs.pin_only != 'true' && (inputs.workflow-lint || inputs.zizmor || inputs.d2-check || inputs.prettier || steps.diagrams.outputs.lint == 'true')
         with:
           persist-credentials: false
 
@@ -354,6 +360,9 @@ jobs:
         if: ${{ !cancelled() && steps.pins.outputs.pin_only != 'true' && inputs.workflow-lint }}
         uses: $/workflow-run-names
 
+      - name: Prettier
+        if: ${{ !cancelled() && steps.pins.outputs.pin_only != 'true' && inputs.prettier }}
+        uses: $/prettier
       - name: Mermaid diagrams
         if: ${{ !cancelled() && steps.pins.outputs.pin_only != 'true' && steps.diagrams.outputs.lint == 'true' }}
         uses: $/mermaid-lint
@@ -928,6 +937,7 @@ jobs:
       EVENT: ${{ github.event_name }}
       CODE: ${{ needs.changes.outputs.code }}
       ENABLED_DIAGRAMS: ${{ inputs.diagrams }}
+      ENABLED_PRETTIER: ${{ inputs.prettier }}
       ENABLED_ACTIONLINT: ${{ inputs.workflow-lint }}
       ENABLED_ZIZMOR: ${{ inputs.zizmor }}
       ENABLED_OSV_SCANNER: ${{ inputs.osv-scanner }}
@@ -939,6 +949,7 @@ jobs:
       ENABLED_TEST: ${{ inputs.test != '' }}
       ENABLED_TESTS: ${{ inputs.tests != '' }}
       RESULT_DIAGRAMS: ${{ needs.lint.result }}
+      RESULT_PRETTIER: ${{ needs.lint.result }}
       RESULT_ACTIONLINT: ${{ needs.lint.result }}
       RESULT_ZIZMOR: ${{ needs.lint.result }}
       # The scanners are steps of `scan`: each one's own result, else the job's (skipped, cancelled, or failed early).
@@ -968,11 +979,11 @@ jobs:
             fi
           fi
           # A job that failed or was cancelled always fails the gate, required or not.
-          for j in DIAGRAMS ACTIONLINT ZIZMOR GITLEAKS OSV_SCANNER SAST SCAN CODEQL DEPENDENCY_REVIEW BRANCH_LIMIT CHANGES TEST TESTS; do
+          for j in DIAGRAMS PRETTIER ACTIONLINT ZIZMOR GITLEAKS OSV_SCANNER SAST SCAN CODEQL DEPENDENCY_REVIEW BRANCH_LIMIT CHANGES TEST TESTS; do
             r=$(val "RESULT_$j")
             case "$r" in failure|cancelled) echo "::error::$j: $r"; fail=1 ;; esac
           done
-          for j in diagrams actionlint zizmor gitleaks osv-scanner sast codeql dependency-review branch-limit test tests; do
+          for j in diagrams prettier actionlint zizmor gitleaks osv-scanner sast codeql dependency-review branch-limit test tests; do
             up=$(printf '%s' "$j" | tr 'a-z-' 'A-Z_')
             enabled=$(val "ENABLED_$up")
             result=$(val "RESULT_$up")

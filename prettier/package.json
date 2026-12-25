@@ -1,0 +1,8 @@
+{
+  "name": "prettier-check",
+  "private": true,
+  "description": "Pins the Prettier version every caller of ci.yml checks with.",
+  "dependencies": {
+    "prettier": "3.10.3"
+  }
+}

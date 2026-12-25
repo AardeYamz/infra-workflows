@@ -23,7 +23,7 @@ After editing one, run `d2 --layout elk --pad 20 docs/<name>.d2 docs/<name>.svg`
    | `changes` | wasted runs | (decides only) a docs-only PR skips the tests; a pins-only merge to `main` that already passed on its PR skips lint and tests |
    | `lint`: actionlint | broken workflows | a syntax, expression or input error, or a shellcheck warning in a `run:` script |
    | `lint`: zizmor | insecure workflows | template injection, unpinned actions, persisted credentials, overscoped tokens (SARIF to code scanning on public repos, annotations on private) |
-   | `lint`: mermaid-lint, d2-lint | broken docs diagrams | a mermaid block fails to parse, a D2 file fails to compile and lay out |
+   | `lint`: mermaid-lint, d2-lint, Prettier (opt-in) | broken docs diagrams, unformatted files | a mermaid block fails to parse, a D2 file fails to compile and lay out, or a file is not formatted |
    | `scan`: gitleaks | leaked secrets | any finding in the run's new commits |
    | `scan`: osv-scanner | vulnerable dependencies | a PR adds a known vulnerability (known ones are reported, not blocking) |
    | `scan`: sast (Opengrep) | vulnerable code | a PR adds an ERROR-level security finding |
@@ -40,7 +40,7 @@ After editing one, run `d2 --layout elk --pad 20 docs/<name>.d2 docs/<name>.svg`
 
 ### The gate
 
-A failed or cancelled job always fails `ci / gate`. The caller's `required` input (space-separated: `diagrams actionlint zizmor gitleaks osv-scanner sast codeql dependency-review branch-limit test tests`) names the jobs that must also succeed; empty means every job the caller turned on. With `require-private: true` the gate also fails unless the repo is private. A required job may be skipped only when:
+A failed or cancelled job always fails `ci / gate`. The caller's `required` input (space-separated: `diagrams prettier actionlint zizmor gitleaks osv-scanner sast codeql dependency-review branch-limit test tests`) names the jobs that must also succeed; empty means every job the caller turned on. With `require-private: true` the gate also fails unless the repo is private. A required job may be skipped only when:
 
 | Skipped job | Passes when |
 |---|---|

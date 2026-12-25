@@ -708,7 +708,7 @@ class GateTest(StepTest):
     """ci.yml's gate fails when an enabled gitleaks scan did not succeed."""
 
     workflow = "ci.yml"
-    JOBS = ("DIAGRAMS", "ACTIONLINT", "ZIZMOR", "GITLEAKS", "OSV_SCANNER", "SAST", "CODEQL", "DEPENDENCY_REVIEW", "BRANCH_LIMIT",
+    JOBS = ("DIAGRAMS", "PRETTIER", "ACTIONLINT", "ZIZMOR", "GITLEAKS", "OSV_SCANNER", "SAST", "CODEQL", "DEPENDENCY_REVIEW", "BRANCH_LIMIT",
             "TEST", "TESTS")
 
     def gate(self, gitleaks_enabled, gitleaks_result):
