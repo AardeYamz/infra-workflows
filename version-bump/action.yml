@@ -1,0 +1,52 @@
+name: Version bump
+description: >-
+  `check` fails a pull request that changes code or dependencies without raising the package's version, `bump` commits the
+  next minor version on each open PR that needs it, and `tag` tags the default branch's version commits
+  (version.sh). The language input picks the adapter: cargo (Cargo.toml, Cargo.lock), npm (package.json,
+  package-lock.json) or python (pyproject.toml, uv.lock). The version-bump-cargo, -npm and -python actions stay for
+  callers that pin one language.
+
+inputs:
+  language:
+    description: cargo, npm or python.
+    required: true
+  mode:
+    description: check, bump or tag. Each needs its own checkout, see version.sh.
+    required: true
+  manifest:
+    description: The manifest that holds the version. Empty means Cargo.toml, package.json or pyproject.toml.
+    default: ""
+  lock:
+    description: Its lock file, if committed. Empty means Cargo.lock, package-lock.json or uv.lock.
+    default: ""
+  code-paths:
+    description: Extended regex of the files whose change needs a bump (empty means ^src/). Dependabot PRs and dependency changes always do.
+    default: ""
+  token:
+    description: For bump and tag, the token that pushes. A bump needs an App token, so the push starts the PR's checks.
+    default: ""
+
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        MODE: ${{ inputs.mode }}
+        LANGUAGE: ${{ inputs.language }}
+        MANIFEST_IN: ${{ inputs.manifest }}
+        LOCK_IN: ${{ inputs.lock }}
+        CODE_PATHS: ${{ inputs.code-paths || '^src/' }}
+        GH_TOKEN: ${{ inputs.token }}
+        GH_REPO: ${{ github.repository }}
+        BASE: ${{ github.event.repository.default_branch }}
+        PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+      run: |
+        case "$LANGUAGE" in
+          cargo) default_manifest=Cargo.toml default_lock=Cargo.lock ;;
+          npm) default_manifest=package.json default_lock=package-lock.json ;;
+          python) default_manifest=pyproject.toml default_lock=uv.lock ;;
+          *) echo "::error::The input language must be cargo, npm or python"; exit 1 ;;
+        esac
+        export MANIFEST="${MANIFEST_IN:-$default_manifest}" LOCK="${LOCK_IN:-$default_lock}"
+        export ADAPTER="$GITHUB_ACTION_PATH/../version-bump-$LANGUAGE/adapter.sh"
+        exec bash "$GITHUB_ACTION_PATH/run.sh" "$MODE"
