@@ -566,7 +566,7 @@ class PreviewDataOnlyTest(StepTest):
 
 
 class PreviewIndexTest(StepTest):
-    def build(self, path, pr_path, previews, open_prs, theme='{"version": "v1"}', title="A & B"):
+    def build(self, path, pr_path, previews, open_prs, theme='{"version": "v1"}', title="A & B", main_url=""):
         with tempfile.TemporaryDirectory() as root:
             temp, bin_dir, site = (os.path.join(root, d) for d in ("temp", "bin", "site"))
             for d in (temp, bin_dir, site):
@@ -578,7 +578,7 @@ class PreviewIndexTest(StepTest):
                 f.write(f"#!/bin/sh\ncat {os.path.join(root, 'open.json')}\n")
             os.chmod(os.path.join(bin_dir, "gh"), 0o755)
             env = {**os.environ, "PATH": bin_dir + os.pathsep + os.environ["PATH"], "RUNNER_TEMP": temp, "INDEX": path,
-                   "PR_PATH": pr_path, "TITLE": title,
+                   "PR_PATH": pr_path, "TITLE": title, "MAIN_URL": main_url,
                    "SRC": os.path.join(WORKFLOWS, "..", "..", "preview-index")}
             r = subprocess.run(["bash", "-c", action_script("preview-index")], cwd=root, env=env, capture_output=True,
                                text=True)
@@ -604,8 +604,22 @@ class PreviewIndexTest(StepTest):
                           for x in rows],
                          [(12, "abc1234", True, "../pull/12/", "CHANGES_REQUESTED", 2, "DIRTY")])
         self.assertIn("<title>A & B</title>", files["index.html"])
+        self.assertIn('<h1 class="yl-title">A & B</h1>', files["index.html"])
         self.assertIn("/v1/yl-theme.css", files["index.html"])
         self.assertNotIn("{{", files["index.html"])
+
+    def test_main_url_links_the_title(self):
+        r, files = self.build("a/pulls", "a/pull/{n}", "12 abc1234\n", [self.pr(12)],
+                              main_url="https://example.test/app/?a=1&b=2")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("<title>A & B</title>", files["index.html"])
+        self.assertIn('<h1 class="yl-title"><a href="https://example.test/app/?a=1&amp;b=2">A & B</a></h1>',
+                      files["index.html"])
+        self.assertNotIn("{{", files["index.html"])
+
+    def test_refuses_an_unsafe_main_url(self):
+        for url in ("javascript:alert(1)", "//example.test/", 'https://example.test/"x', "https://example.test/a b"):
+            self.assertEqual(self.build(".", "pr-{n}", "", [], main_url=url)[0].returncode, 1, url)
 
     def test_page_at_the_site_root(self):
         r, files = self.build(".", "pr-{n}", "12 abc1234\n", [self.pr(12)])
