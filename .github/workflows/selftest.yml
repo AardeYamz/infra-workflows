@@ -112,14 +112,14 @@ jobs:
     if: github.event_name == 'pull_request'
     permissions:
       contents: read
-      pull-requests: write   # comments which branches to delete
+      pull-requests: write # comments which branches to delete
     uses: ./.github/workflows/branch-limit.yml
 
   diagrams:
     uses: ./.github/workflows/diagram-lint.yml
     with:
       d2: true
-      changed-only: false   # test the linting itself, whatever the PR changes
+      changed-only: false # test the linting itself, whatever the PR changes
 
   zizmor:
     permissions:
@@ -152,14 +152,15 @@ jobs:
   ci:
     permissions:
       contents: read
-      pull-requests: write     # lists changed files, and branch-limit comments on the PR
-      security-events: write   # zizmor and codeql upload SARIF
+      pull-requests: write # lists changed files, and branch-limit comments on the PR
+      security-events: write # zizmor and codeql upload SARIF
       actions: read
-      id-token: write          # the nested sync-prs job; GitHub checks it at start even with sync-prs off
+      id-token: write # the nested sync-prs job; GitHub checks it at start even with sync-prs off
     uses: ./.github/workflows/ci.yml
     with:
+      prettier: true
       d2: true
-      zizmor-advanced-security: false   # the `zizmor` job above uploads the SARIF
+      zizmor-advanced-security: false # the `zizmor` job above uploads the SARIF
       codeql: true
       dependency-review: true
       branch-limit: true

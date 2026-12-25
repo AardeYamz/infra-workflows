@@ -30,15 +30,15 @@ on:
       state-directory:
         description: Folder on the runner that holds the fallback state.
         type: string
-        default: ''
+        default: ""
       force:
         description: tofu uses the fallback whatever HCP says (the repo variable TF_ENGINE).
         type: string
-        default: ''
+        default: ""
       runs-on:
         description: Runner label. Empty means the caller's vars.RUNNER, else ubuntu-26.04.
         type: string
-        default: ''
+        default: ""
     secrets:
       tf-api-token:
         description: HCP Terraform token that can read the workspace.

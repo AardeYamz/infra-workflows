@@ -7,16 +7,16 @@ description: >-
 inputs:
   max-attempts:
     description: Total attempts, the first included (only logged here; the calling job's `if:` enforces it).
-    default: '3'
+    default: "3"
   delay-seconds:
     description: Wait before the first re-run; it doubles with each attempt.
-    default: '30'
+    default: "30"
   max-delay-seconds:
     description: Upper bound on the wait (at most 1800).
-    default: '600'
+    default: "600"
   only-infra:
     description: true re-runs only when a failed job was lost with its runner; false re-runs every failure.
-    default: 'true'
+    default: "true"
   token:
     description: Token that can read the run's jobs, logs and annotations, normally github.token.
     required: true

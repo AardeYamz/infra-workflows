@@ -45,7 +45,7 @@ on:
       broker-url:
         description: The broker's token address. Empty merges with GITHUB_TOKEN.
         type: string
-        default: ''
+        default: ""
       merge-method:
         description: squash, merge or rebase.
         type: string
@@ -53,15 +53,15 @@ on:
       review-branches:
         description: Space-separated head branch prefixes to leave for review, such as dependabot/terraform/.
         type: string
-        default: ''
+        default: ""
       fallback-dispatch:
         description: Space-separated workflow files to dispatch on the default branch after a merge made with GITHUB_TOKEN.
         type: string
-        default: ''
+        default: ""
       runs-on:
         description: Runner label. Empty means the caller's vars.RUNNER, else ubuntu-26.04.
         type: string
-        default: ''
+        default: ""
 
 permissions: {}
 

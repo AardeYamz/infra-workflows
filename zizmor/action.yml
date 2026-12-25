@@ -6,7 +6,7 @@ description: >-
 inputs:
   advanced-security:
     description: "`true` uploads SARIF (public repos; needs security-events: write), else annotate and fail."
-    default: 'false'
+    default: "false"
   token:
     description: Token for zizmor's online audits (known-vulnerable actions, impostor commits).
     default: ${{ github.token }}

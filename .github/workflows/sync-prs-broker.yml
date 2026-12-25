@@ -30,15 +30,15 @@ on:
       broker-url:
         description: The broker's token address. Empty does nothing.
         type: string
-        default: ''
+        default: ""
       ci-owned-paths:
         description: Space-separated paths or pathspec globs only CI writes; main's copy wins in a merge.
         type: string
-        default: ''
+        default: ""
       runs-on:
         description: Runner label. Empty means the caller's vars.RUNNER, else ubuntu-26.04.
         type: string
-        default: ''
+        default: ""
 
 permissions: {}
 

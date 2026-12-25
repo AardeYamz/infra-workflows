@@ -38,7 +38,7 @@ on:
       broker-targets:
         description: JSON array of the repos whose Actions variables the root manages. Set, the fallback's GitHub provider gets an App token from vars.BROKER_URL.
         type: string
-        default: ''
+        default: ""
       action:
         description: apply or failback.
         type: string
@@ -46,11 +46,11 @@ on:
       plan-run-id:
         description: apply - the run whose saved plan to apply. Empty makes a new plan.
         type: string
-        default: ''
+        default: ""
       confirm:
         description: failback - push, to overwrite HCP's state.
         type: string
-        default: ''
+        default: ""
     secrets:
       tf-api-token:
         description: HCP Terraform token for the workspace.

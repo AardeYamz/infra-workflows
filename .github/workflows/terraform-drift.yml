@@ -21,7 +21,7 @@ on:
       runs-on:
         description: Runner label. Empty means the caller's vars.RUNNER, else ubuntu-26.04.
         type: string
-        default: ''
+        default: ""
       tofu-version:
         description: OpenTofu version.
         type: string
@@ -29,27 +29,27 @@ on:
       tailscale-client-id:
         description: Client ID of a Tailscale federated identity trusting GitHub's issuer. The caller job must grant id-token write.
         type: string
-        default: ''
+        default: ""
       tailscale-audience:
         description: Audience of that federated identity (api.tailscale.com/<client ID>).
         type: string
-        default: ''
+        default: ""
       broker-url:
         description: Token broker address. Set, the GitHub provider gets an App token for broker-targets; the caller job must grant id-token write.
         type: string
-        default: ''
+        default: ""
       broker-targets:
         description: JSON array of the repos whose Actions variables the root manages.
         type: string
-        default: ''
+        default: ""
       identity-token-env:
         description: With tailscale-audience, put GitHub's OIDC token for it in this variable instead of letting the provider ask (a root whose provider reads a named variable, such as TFC_WORKLOAD_IDENTITY_TOKEN).
         type: string
-        default: ''
+        default: ""
       state-directory:
         description: Folder on the runner that holds the state (a local backend). Set, the job stops unless it is mounted.
         type: string
-        default: ''
+        default: ""
     secrets:
       tf-api-token:
         description: HCP Terraform token that can plan the workspace.
@@ -84,7 +84,7 @@ jobs:
         shell: bash
         working-directory: ${{ inputs.directory }}
     env:
-      TF_IN_AUTOMATION: 'true'
+      TF_IN_AUTOMATION: "true"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -140,7 +140,7 @@ jobs:
         shell: bash
         working-directory: ${{ inputs.directory }}
     env:
-      TF_IN_AUTOMATION: 'true'
+      TF_IN_AUTOMATION: "true"
       TF_VAR_cloudflare_api_token: ${{ secrets.cloudflare-api-token }}
       TAILSCALE_OAUTH_CLIENT_ID: ${{ inputs.tailscale-client-id }}
       TAILSCALE_AUDIENCE: ${{ inputs.identity-token-env == '' && inputs.tailscale-audience || '' }}

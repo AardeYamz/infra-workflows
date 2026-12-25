@@ -28,11 +28,11 @@ on:
       broker-url:
         description: The broker's token address. Empty uses GITHUB_TOKEN.
         type: string
-        default: ''
+        default: ""
       runs-on:
         description: Runner label. Empty means the caller's vars.RUNNER, else ubuntu-26.04.
         type: string
-        default: ''
+        default: ""
 
 permissions: {}
 

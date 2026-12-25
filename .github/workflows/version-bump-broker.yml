@@ -39,27 +39,27 @@ on:
       broker-url:
         description: The broker's token address. Empty tags but bumps nothing.
         type: string
-        default: ''
+        default: ""
       language:
-        description: 'cargo, npm or python: which version-bump-<language> action reads and writes the version.'
+        description: "cargo, npm or python: which version-bump-<language> action reads and writes the version."
         type: string
         required: true
       manifest:
         description: The file that holds the version. Empty means Cargo.toml, package.json or pyproject.toml.
         type: string
-        default: ''
+        default: ""
       lock:
         description: Its lock file, if committed. Empty means Cargo.lock, package-lock.json or uv.lock.
         type: string
-        default: ''
+        default: ""
       code-paths:
         description: Extended regex of the files whose change needs a bump (empty means ^src/). Dependabot PRs and dependency changes always do.
         type: string
-        default: ''
+        default: ""
       runs-on:
         description: Runner label. Empty means the caller's vars.RUNNER, else ubuntu-26.04.
         type: string
-        default: ''
+        default: ""
 
 permissions: {}
 

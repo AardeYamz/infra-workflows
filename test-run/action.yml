@@ -6,30 +6,30 @@ description: >-
 inputs:
   node-version:
     description: Node version. Empty skips Node.
-    default: ''
+    default: ""
   node-cache:
     description: Package manager whose downloads setup-node caches (npm, yarn or pnpm). Empty for none.
-    default: ''
+    default: ""
   package-manager-cache:
     description: >-
       false also stops setup-node from caching npm on its own when package.json names it. Set it wherever PR code runs
       beside a deploy, or in the default branch's cache scope.
-    default: 'true'
+    default: "true"
   python-version:
     description: Python version. Empty skips Python.
-    default: ''
+    default: ""
   python-cache:
     description: Package manager whose downloads setup-python caches (pip, pipenv or poetry). Empty for none.
-    default: ''
+    default: ""
   cache-dependency-path:
     description: Lockfile or requirements paths that key the caches.
-    default: ''
+    default: ""
   install:
     description: Install command. Empty for none.
-    default: ''
-  command:   # not `run`: the sast rules would read `run: ${{ inputs.x }}` in a caller as a shell step
+    default: ""
+  command: # not `run`: the sast rules would read `run: ${{ inputs.x }}` in a caller as a shell step
     description: Command to run after the install. Empty for none.
-    default: ''
+    default: ""
 
 runs:
   using: composite

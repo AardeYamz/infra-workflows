@@ -29,7 +29,7 @@ on:
       runs-on:
         description: Runner label. Empty means the caller's vars.RUNNER, else ubuntu-26.04.
         type: string
-        default: ''
+        default: ""
     secrets:
       tf-api-token:
         description: HCP Terraform token that can read (mirror) or write (failback) the workspace's state.
@@ -57,7 +57,7 @@ jobs:
       run:
         shell: bash
     env:
-      TF_IN_AUTOMATION: 'true'
+      TF_IN_AUTOMATION: "true"
     steps:
       - uses: $/tofu-env
         with:

@@ -24,11 +24,11 @@ on:
       dir:
         description: Folder holding one sub-folder per version (e.g. public). Empty skips folders.
         type: string
-        default: ''
+        default: ""
       index:
         description: JSON file keyed by version whose entries go with their folders (e.g. public/versions.json). Empty for none.
         type: string
-        default: ''
+        default: ""
       tags:
         description: Also delete version tags.
         type: boolean
@@ -36,11 +36,11 @@ on:
       pattern:
         description: Extended regex a folder or tag name must match to count as a version.
         type: string
-        default: '^v[0-9]'
+        default: "^v[0-9]"
       consumers:
         description: JSON array of repo names (under the owner) whose mentions of a version keep it.
         type: string
-        default: '[]'
+        default: "[]"
       broker-url:
         description: The broker's token address.
         type: string
@@ -56,7 +56,7 @@ on:
       runs-on:
         description: Runner label. Empty means the caller's vars.RUNNER, else ubuntu-26.04.
         type: string
-        default: ''
+        default: ""
 
 permissions:
   contents: read
@@ -93,7 +93,7 @@ jobs:
           url: ${{ inputs.broker-url }}
           grant: theme-consumers
           targets: ${{ inputs.consumers }}
-          fallback-token: ''
+          fallback-token: ""
 
       - name: Require the broker's token
         if: steps.consumers.outputs.list != ''
@@ -196,7 +196,7 @@ jobs:
         with:
           url: ${{ inputs.broker-url }}
           grant: prune-pr
-          fallback-token: ''
+          fallback-token: ""
 
       - name: Require the broker's token
         if: inputs.dir != '' && steps.folders.outputs.gone != '' && !inputs.dry-run

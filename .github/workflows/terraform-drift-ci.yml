@@ -31,7 +31,7 @@ on:
       broker-targets:
         description: JSON array of the repos whose Actions variables the root manages. Set, the fallback's GitHub provider gets an App token from vars.BROKER_URL.
         type: string
-        default: ''
+        default: ""
     secrets:
       tf-api-token:
         description: HCP Terraform token for the workspace.

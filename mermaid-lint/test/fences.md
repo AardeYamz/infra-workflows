@@ -6,8 +6,8 @@
 
 ```mermaid
 graph TD; C-->D
-``` 
+```
 
-~~~mermaid
+```mermaid
 graph TD; E-->F
-~~~
+```

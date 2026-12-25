@@ -4,15 +4,15 @@ A read of every consumer's `.github/workflows/` on `main` (2026-12-13, all 24 re
 
 ## Short answer
 
-| Repeated job | Repos | Into `ci.yml`? | Issue |
-|---|---|---|---|
-| `branch-limit` job beside `ci` | 24 of 24 read | **Yes**: `branch-limit: true` (opt-in), counted by `ci / gate` | [#165](https://github.com/AardeYamz/infra-workflows/issues/165) |
-| `sync.yml` (`sync-prs-broker.yml` on push to `main`) | 7 | **Yes, opt-in, pilot first**: `sync-prs: true` + `broker-url` | [#166](https://github.com/AardeYamz/infra-workflows/issues/166) |
-| `dependabot-auto-merge.yml` (job in CI, or own file) | 11 + 2 | **No**: #108 moves every repo to `automerge-broker.yml`, which must run on `workflow_run` | [#108](https://github.com/AardeYamz/infra-workflows/issues/108) |
-| `retry.yml`, `automerge.yml` (`workflow_run`) | 16, 4 | **No**: a different trigger; one after-run caller instead | [#106](https://github.com/AardeYamz/infra-workflows/issues/106), [#107](https://github.com/AardeYamz/infra-workflows/issues/107) |
-| Terraform jobs (`terraform-ci.yml` beside `ci`) | 3 | **No**: per-root inputs and write/OIDC permissions; already one call each | – |
-| Scheduled scans (`trivy-images`, `zap-baseline`, drift) | 2–3 each | **No**: schedule-only; `ci.yml` runs on push and PR | – |
-| Per-repo `build.yml` | 5 | **No**: bespoke (publish, commit back, OS matrix); `tests:` already covers plain test commands | – |
+| Repeated job                                            | Repos         | Into `ci.yml`?                                                                                 | Issue                                                                                                                            |
+| ------------------------------------------------------- | ------------- | ---------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `branch-limit` job beside `ci`                          | 24 of 24 read | **Yes**: `branch-limit: true` (opt-in), counted by `ci / gate`                                 | [#165](https://github.com/AardeYamz/infra-workflows/issues/165)                                                                  |
+| `sync.yml` (`sync-prs-broker.yml` on push to `main`)    | 7             | **Yes, opt-in, pilot first**: `sync-prs: true` + `broker-url`                                  | [#166](https://github.com/AardeYamz/infra-workflows/issues/166)                                                                  |
+| `dependabot-auto-merge.yml` (job in CI, or own file)    | 11 + 2        | **No**: #108 moves every repo to `automerge-broker.yml`, which must run on `workflow_run`      | [#108](https://github.com/AardeYamz/infra-workflows/issues/108)                                                                  |
+| `retry.yml`, `automerge.yml` (`workflow_run`)           | 16, 4         | **No**: a different trigger; one after-run caller instead                                      | [#106](https://github.com/AardeYamz/infra-workflows/issues/106), [#107](https://github.com/AardeYamz/infra-workflows/issues/107) |
+| Terraform jobs (`terraform-ci.yml` beside `ci`)         | 3             | **No**: per-root inputs and write/OIDC permissions; already one call each                      | –                                                                                                                                |
+| Scheduled scans (`trivy-images`, `zap-baseline`, drift) | 2–3 each      | **No**: schedule-only; `ci.yml` runs on push and PR                                            | –                                                                                                                                |
+| Per-repo `build.yml`                                    | 5             | **No**: bespoke (publish, commit back, OS matrix); `tests:` already covers plain test commands | –                                                                                                                                |
 
 Moving the callers once the inputs ship: [#167](https://github.com/AardeYamz/infra-workflows/issues/167).
 
@@ -20,26 +20,26 @@ Moving the callers once the inputs ship: [#167](https://github.com/AardeYamz/inf
 
 What each repo's workflows call from here (`main`, 2026-12-13). `ci` and `branch-limit` are in every row and left out.
 
-| Repo | Pin | Also calls |
-|---|---|---|
-| dev-claude | v1.24.7 | – |
-| dev-repos | v1.24.7 | dependabot-auto-merge, retry-failed |
-| scripts-finance | v1.24.7 | dependabot-auto-merge, retry-failed |
-| scripts-organize | v1.24.7 | dependabot-auto-merge, retry-failed |
-| yl-messages | v1.24.7 | dependabot-auto-merge, retry-failed |
-| infra-home-server | v1.24.6/7 | dependabot-auto-merge, retry-failed, trivy-images |
-| infra-dns, infra-dns-access, infra-tailnet | v1.24.6 | dependabot-auto-merge, retry-failed, terraform-ci, terraform-drift-ci, terraform-manual |
-| infra-cf-worker | v1.24.7 | dependabot-auto-merge |
-| infra-sites | v1.24.7 | dependabot-auto-merge, retry-broker, sync-prs-broker, vercel-deploy-budget, broker-token (7) |
-| infra-token-broker | **v1.16.10** | – ([infra-token-broker#59](https://github.com/AardeYamz/infra-token-broker/issues/59)) |
-| net-archer-c9 | v1.24.7 | – |
-| net-unifi | v1.24.6 | – (self-hosted, no retry: [#168](https://github.com/AardeYamz/infra-workflows/issues/168)) |
-| yl-resume | v1.24.7 | – |
-| yl-theme | v1.24.6 | dependabot-auto-merge, bump-repos-broker, prune-versions-broker, retry-broker, sync-prs-broker |
-| oneplus-dodge-updater | v1.24.6 | dependabot-auto-merge (own file), retry-broker, sync-prs-broker, version-bump-broker, version-bump-cargo |
-| v3.yannislam.org | v1.24.6 | dependabot-auto-merge (own file), preview-build, preview-deploy, preview-dispatch-broker, retry-broker, sync-prs-broker, zap-baseline |
-| lam-yan-lik | v1.24.6 | automerge-broker, preview-build, preview-deploy, preview-dispatch-broker, retry-broker, zap-baseline |
-| yl-37-bestick-rd, yl-timeline, yl-trips | v1.24.6/7 | automerge-broker, preview-deploy, preview-dispatch-broker, retry-broker, sync-prs-broker (yl-trips also preview-build) |
+| Repo                                       | Pin          | Also calls                                                                                                                            |
+| ------------------------------------------ | ------------ | ------------------------------------------------------------------------------------------------------------------------------------- |
+| dev-claude                                 | v1.24.7      | –                                                                                                                                     |
+| dev-repos                                  | v1.24.7      | dependabot-auto-merge, retry-failed                                                                                                   |
+| scripts-finance                            | v1.24.7      | dependabot-auto-merge, retry-failed                                                                                                   |
+| scripts-organize                           | v1.24.7      | dependabot-auto-merge, retry-failed                                                                                                   |
+| yl-messages                                | v1.24.7      | dependabot-auto-merge, retry-failed                                                                                                   |
+| infra-home-server                          | v1.24.6/7    | dependabot-auto-merge, retry-failed, trivy-images                                                                                     |
+| infra-dns, infra-dns-access, infra-tailnet | v1.24.6      | dependabot-auto-merge, retry-failed, terraform-ci, terraform-drift-ci, terraform-manual                                               |
+| infra-cf-worker                            | v1.24.7      | dependabot-auto-merge                                                                                                                 |
+| infra-sites                                | v1.24.7      | dependabot-auto-merge, retry-broker, sync-prs-broker, vercel-deploy-budget, broker-token (7)                                          |
+| infra-token-broker                         | **v1.16.10** | – ([infra-token-broker#59](https://github.com/AardeYamz/infra-token-broker/issues/59))                                                |
+| net-archer-c9                              | v1.24.7      | –                                                                                                                                     |
+| net-unifi                                  | v1.24.6      | – (self-hosted, no retry: [#168](https://github.com/AardeYamz/infra-workflows/issues/168))                                            |
+| yl-resume                                  | v1.24.7      | –                                                                                                                                     |
+| yl-theme                                   | v1.24.6      | dependabot-auto-merge, bump-repos-broker, prune-versions-broker, retry-broker, sync-prs-broker                                        |
+| oneplus-dodge-updater                      | v1.24.6      | dependabot-auto-merge (own file), retry-broker, sync-prs-broker, version-bump-broker, version-bump-cargo                              |
+| v3.yannislam.org                           | v1.24.6      | dependabot-auto-merge (own file), preview-build, preview-deploy, preview-dispatch-broker, retry-broker, sync-prs-broker, zap-baseline |
+| lam-yan-lik                                | v1.24.6      | automerge-broker, preview-build, preview-deploy, preview-dispatch-broker, retry-broker, zap-baseline                                  |
+| yl-37-bestick-rd, yl-timeline, yl-trips    | v1.24.6/7    | automerge-broker, preview-deploy, preview-dispatch-broker, retry-broker, sync-prs-broker (yl-trips also preview-build)                |
 
 `scripts-cbcogb` is in `repos.json` but has no local clone and was not read. `personal-server` and `personal-financial-scripts` / `Finance-Automation-scripts` are old-named clones of infra-home-server and scripts-finance; `workflows` is an old clone of this repo.
 
@@ -48,12 +48,12 @@ What each repo's workflows call from here (`main`, 2026-12-13). `ci` and `branch
 Every CI caller has the same job:
 
 ```yaml
-  branch-limit:
-    if: github.event_name == 'pull_request'
-    permissions:
-      contents: read
-      pull-requests: write
-    uses: AardeYamz/infra-workflows/.github/workflows/branch-limit.yml@<sha> # <tag>
+branch-limit:
+  if: github.event_name == 'pull_request'
+  permissions:
+    contents: read
+    pull-requests: write
+  uses: AardeYamz/infra-workflows/.github/workflows/branch-limit.yml@<sha> # <tag>
 ```
 
 `ci.yml`'s header kept it out "so that only that check gets a token that can comment". That still holds if it moves in: a nested job can only narrow what its caller grants, and every job in `ci.yml` sets its own `permissions:` (or gets the file's `contents: read`). So the caller grants `pull-requests: write` to the `ci` job and only the nested branch-limit job uses it, exactly as `security-events: write` reaches only `lint` and `codeql` today.

@@ -16,7 +16,7 @@ on:
   push:
     branches: [main]
     paths-ignore:
-      - '**/*.md'
+      - "**/*.md"
       - LICENSE
       - .github/rulesets/**
   workflow_dispatch:
@@ -46,9 +46,9 @@ jobs:
     runs-on: ${{ vars.RUNNER || 'ubuntu-26.04' }}
     timeout-minutes: 5
     permissions:
-      contents: write        # creates the tag and release, moves the major tag
-      pull-requests: read    # reads the merged PR's labels
-      actions: write         # dispatches bump-consumers.yml
+      contents: write # creates the tag and release, moves the major tag
+      pull-requests: read # reads the merged PR's labels
+      actions: write # dispatches bump-consumers.yml
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
@@ -56,7 +56,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0          # all tags, to find the latest version
+          fetch-depth: 0 # all tags, to find the latest version
           persist-credentials: false
 
       - name: Pick the next version
