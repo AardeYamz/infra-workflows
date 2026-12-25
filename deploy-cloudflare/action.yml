@@ -28,7 +28,7 @@ runs:
     # so a Worker fix reaches every caller with the next release of this repo. A caller still on its own copy ignores it.
     - name: Install the Access-gated Worker package
       if: inputs.access-gated == 'true'
-      uses: AardeYamz/infra-cf-worker@8c1e98a2be81c2056d68952f4808a44acaaf8f35 # v1.2.0
+      uses: AardeYamz/infra-cf-worker@72513710ac09104e76953361b229eee053643d95 # v1.2.1
       with:
         path: .
 
