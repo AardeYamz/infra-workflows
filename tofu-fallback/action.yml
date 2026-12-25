@@ -4,7 +4,8 @@ description: >-
   with a local backend, <state-directory>/<repo>.tfstate for the repo-root directory or
   <state-directory>/<repo>@<root with / as ->.tfstate for another root, and points the lock file at OpenTofu's registry,
   which serves the same provider releases, so the versions stay HCP's. A root that still finds the old shared
-  <repo>.tfstate takes it along. Then copies <root>/fallback/override.tf and fallback/imports.tf into the root, if the repo
+  <repo>.tfstate takes it along only when the checkout shows it is the repo's only root; with two roots it stops and says
+  to move the file by hand. Then copies <root>/fallback/override.tf and fallback/imports.tf into the root, if the repo
   has them, for whatever else differs. A root without a cloud block is left as it is.
 
 inputs:
@@ -45,10 +46,33 @@ runs:
         repo="${GITHUB_REPOSITORY#*/}"
         old="$STATE_DIR/$repo.tfstate"
         if [ "$root" = "." ]; then state="$old"; else state="$STATE_DIR/$repo@${root//\//-}.tfstate"; fi
-        # A root that gets a state file of its own takes the old shared one along, so its state is not orphaned.
+        # A root that gets a state file of its own takes the old shared one along, so its state is not orphaned. It does so
+        # only when the checkout shows this is the repo's only cloud root: with two roots the old file's owner is not known,
+        # so stop and let the operator move it to the right root's file.
         if [ "$state" != "$old" ] && [ -e "$old" ] && [ ! -e "$state" ]; then
-          mv -- "$old" "$state" || { echo "::error::Could not move $old to $state."; exit 1; }
-          echo "Moved the shared state $old to $state for root $root."
+          # terraform-mirror and terraform-failback check out a copy of the repo under hcp/: scan that, not the copies.
+          scan="${GITHUB_WORKSPACE:-}"
+          [ -z "$scan" ] || [ ! -d "$scan/hcp" ] || scan="$scan/hcp"
+          roots=
+          if [ -n "$scan" ] && [ -d "$scan" ]; then
+            roots=$(cd "$scan" && grep -rlE --include='*.tf' '^[[:space:]]*cloud[[:space:]]*[{]' . 2>/dev/null |
+              grep -vE '^\./(modules|\.terraform|fallback)(/|$)|/(modules|\.terraform|fallback)/' |
+              xargs -r -n1 dirname | sed 's#^\./##' | sort -u)
+          fi
+          other=$(printf '%s\n' "$roots" | grep -vxF -- "$root" | grep -v '^$' | tr '\n' ' ')
+          if [ -z "$roots" ]; then
+            echo "::error::The old shared state $old cannot be moved safely: cannot tell how many Terraform roots this repo has. Move it by hand to $state if it belongs to root $root, then run again."
+            exit 1
+          elif [ -n "$other" ] && ! printf '%s\n' "$roots" | grep -qxF -- '.'; then
+            echo "::error::The old shared state $old cannot be moved safely: the repo has more than one Terraform root ($(echo $roots)), so its owner is not known. Move it by hand to $state if it belongs to root $root, then run again."
+            exit 1
+          elif [ -n "$other" ]; then
+            # The repo-root directory keeps <repo>.tfstate, so the old shared file stays with it.
+            echo "The old shared state $old stays with the repo-root Terraform root; root $root uses $state."
+          else
+            mv -- "$old" "$state" || { echo "::error::Could not move $old to $state."; exit 1; }
+            echo "Moved the shared state $old to $state for root $root."
+          fi
         fi
         printf 'terraform {\n  backend "local" {\n    path = "%s"\n  }\n}\n' "$state" \
           > fallback_backend_override.tf

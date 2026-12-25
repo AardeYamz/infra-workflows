@@ -124,6 +124,70 @@ class TofuFallbackTest(unittest.TestCase):
                 self.assertNotEqual(r.returncode, 0)
                 self.assertFalse(os.path.exists(os.path.join(self.root, "fallback_backend_override.tf")))
 
+    def make_state(self):
+        state = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, state, True)
+        with open(os.path.join(state, "my-repo.tfstate"), "w", encoding="utf-8") as f:
+            f.write('{"serial": 4}')
+        return state
+
+    def test_the_old_shared_state_is_not_moved_when_two_roots_exist(self):
+        self.write("one/main.tf", CLOUD)
+        self.write("two/main.tf", CLOUD)
+        state = self.make_state()
+        d = os.path.join(self.root, "one")
+        r = self.run_action(state_dir=state, cwd=d, workspace=self.root)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("more than one Terraform root", r.stdout)
+        self.assertIn("Move it by hand", r.stdout)
+        self.assertTrue(os.path.exists(os.path.join(state, "my-repo.tfstate")), "the old shared file must stay")
+        self.assertFalse(os.path.exists(os.path.join(state, "my-repo@one.tfstate")))
+        self.assertFalse(os.path.exists(os.path.join(d, "fallback_backend_override.tf")))
+
+    def test_the_old_shared_state_stays_with_the_repo_root_when_another_root_exists(self):
+        self.write("main.tf", CLOUD)
+        self.write("infra/main.tf", CLOUD)
+        state = self.make_state()
+        d = os.path.join(self.root, "infra")
+        r = self.run_action(state_dir=state, cwd=d, workspace=self.root)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("stays with the repo-root Terraform root", r.stdout)
+        self.assertFalse(os.path.exists(os.path.join(state, "my-repo@infra.tfstate")))
+        with open(os.path.join(state, "my-repo.tfstate"), encoding="utf-8") as f:
+            self.assertEqual(f.read(), '{"serial": 4}')
+        with open(os.path.join(d, "fallback_backend_override.tf"), encoding="utf-8") as f:
+            self.assertIn('path = "/state/my-repo@infra.tfstate"'.replace("/state", state), f.read())
+
+    def test_mirror_and_failback_scan_the_hcp_copy_for_other_roots(self):
+        self.write("hcp/terraform-a/main.tf", CLOUD)
+        self.write("hcp/terraform-b/main.tf", CLOUD)
+        self.write("fallback/terraform-a/main.tf", CLOUD)
+        state = self.make_state()
+        d = os.path.join(self.root, "fallback", "terraform-a")
+        r = self.run_action(state_dir=state, cwd=d, workspace=self.root, root="terraform-a")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("more than one Terraform root", r.stdout)
+        self.assertTrue(os.path.exists(os.path.join(state, "my-repo.tfstate")))
+
+    def test_a_single_root_mirror_copy_takes_the_old_shared_state(self):
+        self.write("hcp/terraform/main.tf", CLOUD)
+        self.write("fallback/terraform/main.tf", CLOUD)
+        state = self.make_state()
+        d = os.path.join(self.root, "fallback", "terraform")
+        r = self.run_action(state_dir=state, cwd=d, workspace=self.root, root="terraform")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("Moved the shared state", r.stdout)
+        self.assertTrue(os.path.exists(os.path.join(state, "my-repo@terraform.tfstate")))
+        self.assertFalse(os.path.exists(os.path.join(state, "my-repo.tfstate")))
+
+    def test_the_old_shared_state_is_not_moved_when_the_roots_cannot_be_scanned(self):
+        self.write("one/main.tf", CLOUD)
+        state = self.make_state()
+        r = self.run_action(state_dir=state, cwd=os.path.join(self.root, "one"), root="one")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("cannot be moved safely", r.stdout)
+        self.assertTrue(os.path.exists(os.path.join(state, "my-repo.tfstate")))
+
 
 if __name__ == "__main__":
     unittest.main()
