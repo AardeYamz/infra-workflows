@@ -72,6 +72,7 @@ d2-render/         composite action: needs `d2-install` first; re-renders PRs' c
 broker-token/       composite action: an App token from a token broker, else the fallback token
 pr-sync/            composite action: repos.py sync-prs for the calling repo, with a given token
 branch-limit/       composite action: counts branches against the limit, comments on the PR, fails (branch-limit*.yml)
+test-run/           composite action: sets up Node and Python, then installs and runs a command (ci.yml, preview-*.yml)
 retry-check/        composite action: waits with backoff and decides whether a failed run was lost with its runner (retry-*.yml)
 scripts/            apply-repo-settings.sh, plus the local DevOps scripts (git/, github/, github-desktop/, shared common/)
 SECURITY.md

@@ -168,4 +168,4 @@ jobs:
       # Two parallel test jobs (ci / tests (node), ci / tests (shell)) to exercise the matrix and the gate.
       tests: >-
         [{"name": "node", "run": "node --version"},
-         {"name": "shell", "run": "echo parallel", "install": "true"}]
+         {"name": "shell", "run": "python3 --version", "install": "true", "python-version": "3.x"}]
