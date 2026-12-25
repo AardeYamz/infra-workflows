@@ -37,7 +37,7 @@ class TofuFallbackTest(unittest.TestCase):
             env["ROOT"] = root
         if workspace is not None:
             env["GITHUB_WORKSPACE"] = workspace
-        return subprocess.run(["bash", "-e", "-c", SCRIPT], cwd=cwd or self.root, env=env, capture_output=True, text=True)
+        return subprocess.run(["bash", "--noprofile", "--norc", "-e", "-o", "pipefail", "-c", SCRIPT], cwd=cwd or self.root, env=env, capture_output=True, text=True)
 
     def test_a_cloud_root_gets_a_local_backend_the_opentofu_registry_and_the_fallback_files(self):
         self.write("main.tf", CLOUD)
