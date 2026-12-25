@@ -799,33 +799,16 @@ jobs:
           persist-credentials: false
 
       - &tests-2
-        if: matrix.node-version || inputs.node-version != ''
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        name: Test
+        uses: $/test-run
         with:
           node-version: ${{ matrix.node-version || inputs.node-version }}
-          cache: ${{ matrix.node-cache || inputs.node-cache }}
-          cache-dependency-path: ${{ matrix.cache-dependency-path || inputs.cache-dependency-path }}
-
-      - &tests-3
-        if: matrix.python-version || inputs.python-version != ''
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
+          node-cache: ${{ matrix.node-cache || inputs.node-cache }}
           python-version: ${{ matrix.python-version || inputs.python-version }}
-          cache: ${{ matrix.python-cache || inputs.python-cache }}
+          python-cache: ${{ matrix.python-cache || inputs.python-cache }}
           cache-dependency-path: ${{ matrix.cache-dependency-path || inputs.cache-dependency-path }}
-
-      - &tests-4
-        name: Install
-        if: matrix.install || inputs.install != ''
-        env:
-          INSTALL: ${{ matrix.install || inputs.install }}
-        run: eval "$INSTALL"
-
-      - &tests-5
-        name: Test
-        env:
-          TEST: ${{ matrix.run }}
-        run: eval "$TEST"
+          install: ${{ matrix.install || inputs.install }}
+          run: ${{ matrix.run }}
 
   # The same steps behind harden-runner. A job of its own: an action's pre-step runs even when the step's `if` is false.
   tests-hardened:
@@ -847,9 +830,6 @@ jobs:
           egress-policy: audit
       - *tests-1
       - *tests-2
-      - *tests-3
-      - *tests-4
-      - *tests-5
 
   test:
     needs: changes
@@ -865,33 +845,16 @@ jobs:
           persist-credentials: false
 
       - &test-2
-        if: inputs.node-version != ''
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        name: Test
+        uses: $/test-run
         with:
           node-version: ${{ inputs.node-version }}
-          cache: ${{ inputs.node-cache }}
-          cache-dependency-path: ${{ inputs.cache-dependency-path }}
-
-      - &test-3
-        if: inputs.python-version != ''
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
+          node-cache: ${{ inputs.node-cache }}
           python-version: ${{ inputs.python-version }}
-          cache: ${{ inputs.python-cache }}
+          python-cache: ${{ inputs.python-cache }}
           cache-dependency-path: ${{ inputs.cache-dependency-path }}
-
-      - &test-4
-        name: Install
-        if: inputs.install != ''
-        env:
-          INSTALL: ${{ inputs.install }}
-        run: eval "$INSTALL"
-
-      - &test-5
-        name: Test
-        env:
-          TEST: ${{ inputs.test }}
-        run: eval "$TEST"
+          install: ${{ inputs.install }}
+          run: ${{ inputs.test }}
 
   # The same steps behind harden-runner. A job of its own: an action's pre-step runs even when the step's `if` is false.
   test-hardened:
@@ -908,9 +871,6 @@ jobs:
           egress-policy: audit
       - *test-1
       - *test-2
-      - *test-3
-      - *test-4
-      - *test-5
 
   # The one check to require. Runs even when a job fails or is cancelled (always()), and only passes when every required
   # job succeeded, so an unfinished or failed job can never be merged past.

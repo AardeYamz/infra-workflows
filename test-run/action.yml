@@ -1,0 +1,65 @@
+name: Set up, install and run
+description: >-
+  Sets up Node and Python when a version is given, then runs an install command and a command, each when given. Shared by the
+  jobs of ci.yml, preview-build.yml and preview-deploy.yml that run a repo's own code. Run after a checkout.
+
+inputs:
+  node-version:
+    description: Node version. Empty skips Node.
+    default: ''
+  node-cache:
+    description: Package manager whose downloads setup-node caches (npm, yarn or pnpm). Empty for none.
+    default: ''
+  package-manager-cache:
+    description: >-
+      false also stops setup-node from caching npm on its own when package.json names it. Set it wherever PR code runs
+      beside a deploy, or in the default branch's cache scope.
+    default: 'true'
+  python-version:
+    description: Python version. Empty skips Python.
+    default: ''
+  python-cache:
+    description: Package manager whose downloads setup-python caches (pip, pipenv or poetry). Empty for none.
+    default: ''
+  cache-dependency-path:
+    description: Lockfile or requirements paths that key the caches.
+    default: ''
+  install:
+    description: Install command. Empty for none.
+    default: ''
+  run:
+    description: Command to run after the install. Empty for none.
+    default: ''
+
+runs:
+  using: composite
+  steps:
+    - if: inputs.node-version != ''
+      uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      with:
+        node-version: ${{ inputs.node-version }}
+        cache: ${{ inputs.node-cache }}
+        cache-dependency-path: ${{ inputs.cache-dependency-path }}
+        package-manager-cache: ${{ inputs.package-manager-cache }}
+
+    - if: inputs.python-version != ''
+      uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      with:
+        python-version: ${{ inputs.python-version }}
+        cache: ${{ inputs.python-cache }}
+        cache-dependency-path: ${{ inputs.cache-dependency-path }}
+
+    # `bash -e {0}` is what a workflow step without `shell:` runs; plain `bash` would add pipefail to the callers' commands.
+    - name: Install
+      if: inputs.install != ''
+      shell: bash -e {0}
+      env:
+        INSTALL: ${{ inputs.install }}
+      run: eval "$INSTALL"
+
+    - name: Run
+      if: inputs.run != ''
+      shell: bash -e {0}
+      env:
+        RUN: ${{ inputs.run }}
+      run: eval "$RUN"
