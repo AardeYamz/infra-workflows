@@ -5,7 +5,7 @@
 key: |||md
   | Key | Detail | Key | Detail |
   | --- | --- | --- | --- |
-  | **A** | PR opened or pushed<br/>(people, Claude, Dependabot,<br/>chore/workflows-bump, sync-prs) | **R** | preview-deploy<br/>single lane: newest build of every PR<br/>(+ main) to Cloudflare or Vercel,<br/>comments the preview link |
+  | **A** | PR opened or pushed<br/>(people, Claude, Dependabot,<br/>chore/workflows-bump, sync-prs) | **R** | preview-deploy<br/>single lane: newest build of every PR<br/>(+ main) to Cloudflare, Vercel<br/>or GitHub Pages,<br/>comments the preview link |
   | **B** | repo's ci.yml: a thin caller<br/>triggers, concurrency, permissions,<br/>`uses: infra-workflows/ci.yml@<sha> # vX.Y.Z`<br/>with: d2, test, branch-limit, ... | **S** | branch-limit-comment<br/>lists branches to delete<br/>(broker token: pr-comment) |
   | **C** | changes<br/>PR: docs-only? (skips tests)<br/>main: tested pins-only merge?<br/>(skips lint and tests) | **T** | retry<br/>re-runs jobs lost with a runner,<br/>up to 3 tries (broker: retry) |
   | **D** | actionlint<br/>workflow syntax, expressions,<br/>shellcheck on run: scripts | **U** | automerge / dependabot-auto-merge<br/>safe Dependabot bumps merge<br/>once the gate passed (broker: merge) |
