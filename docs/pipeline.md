@@ -79,7 +79,7 @@ The letters in the diagrams, as text (the same rows as [`pipeline-key.d2`](pipel
 | **O** | ci / gate: every required job succeeded (the only required check) |
 | **P** | preview-build: builds each PR commit once, artifact `pr-<n>-<sha>`, no secrets |
 | **Q** | preview-dispatch-broker: starts the deploy |
-| **R** | preview-deploy: single lane, newest build of every PR (+ main) to Cloudflare or Vercel; comments the preview link |
+| **R** | preview-deploy: single lane, newest build of every PR (+ main) to Cloudflare, Vercel or GitHub Pages; comments the preview link |
 | **S** | branch-limit-comment: lists branches to delete (broker token: pr-comment) |
 | **T** | retry: re-runs jobs lost with a runner, up to 3 tries (broker: retry) |
 | **U** | automerge / dependabot-auto-merge: safe Dependabot bumps merge once the gate passed (broker: merge) |

@@ -51,6 +51,23 @@ name: Preview deploy
 #               the caller's worker.mjs can `import { createWorker } from '@aardeyamz/infra-cf-worker'`.
 #   vercel      ../../deploy-vercel/action.yml  `site/` to production of a previews project.
 #               Secret deploy-token; inputs vercel-org-id and vercel-project-id.
+#   pages       GitHub Pages: only uploads `site/` as a Pages artifact, whose name is the output `pages-artifact`. Deploying it needs
+#               `pages: write` and `id-token: write`, and a called job that asks for them fails at startup in every caller that
+#               does not grant them, so the caller does it in a second job. No secrets; main-build keeps the live site in it:
+#                 pages:
+#                   needs: deploy
+#                   runs-on: ubuntu-26.04
+#                   permissions:
+#                     pages: write
+#                     id-token: write
+#                   environment:
+#                     name: github-pages
+#                   steps:
+#                     - uses: actions/deploy-pages@<sha> # <tag>
+#                       with:
+#                         artifact_name: ${{ needs.deploy.outputs.pages-artifact }}
+#               The preview comment is posted before that job, so it says when the preview will be up. dependabot-auto-merge's
+#               wait-for-preview therefore waits for the build, not for the deploy.
 # For any other host, leave `provider` empty and set `deploy-command`.
 #
 # Data-only previews (`pr-data-paths`) store no artifacts, for private repos short of artifact quota. No preview-build.yml and
@@ -78,7 +95,7 @@ on:
         type: string
         default: ''
       provider:
-        description: Where to deploy, `cloudflare` or `vercel`. Empty runs deploy-command instead.
+        description: Where to deploy, `cloudflare`, `vercel` or `pages` (GitHub Pages; the caller deploys the artifact, see above). Empty runs deploy-command instead.
         type: string
         default: ''
       deploy-command:
@@ -172,6 +189,10 @@ on:
       deploy-account-id:
         description: Second credential or account id, exposed as DEPLOY_ACCOUNT_ID.
         required: false
+    outputs:
+      pages-artifact:
+        description: provider pages only. Name of the uploaded Pages artifact, for actions/deploy-pages' artifact_name.
+        value: ${{ jobs.deploy.outputs.pages-artifact }}
 
 permissions: {}
 
@@ -239,6 +260,8 @@ jobs:
       contents: read
       actions: read
       pull-requests: write
+    outputs:
+      pages-artifact: ${{ steps.pages.outputs.name }}
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
@@ -250,9 +273,9 @@ jobs:
           DEPLOY: ${{ inputs.deploy-command }}
         run: |
           case "$PROVIDER" in
-            cloudflare|vercel) test -z "$DEPLOY" || { echo "::error::Set provider or deploy-command, not both"; exit 1; } ;;
-            '') test -n "$DEPLOY" || { echo "::error::Set provider (cloudflare or vercel) or deploy-command"; exit 1; } ;;
-            *) echo "::error::Unknown provider '$PROVIDER' (cloudflare or vercel)"; exit 1 ;;
+            cloudflare|vercel|pages) test -z "$DEPLOY" || { echo "::error::Set provider or deploy-command, not both"; exit 1; } ;;
+            '') test -n "$DEPLOY" || { echo "::error::Set provider (cloudflare, vercel or pages) or deploy-command"; exit 1; } ;;
+            *) echo "::error::Unknown provider '$PROVIDER' (cloudflare, vercel or pages)"; exit 1 ;;
           esac
 
       - name: Check where the PR builds come from
@@ -501,13 +524,30 @@ jobs:
           org-id: ${{ inputs.vercel-org-id }}
           project-id: ${{ inputs.vercel-project-id }}
 
+      # The attempt is in the name: a re-run cannot replace an earlier attempt's artifact, and deploy-pages refuses two of one name.
+      - name: Name the Pages artifact
+        id: pages
+        if: inputs.provider == 'pages'
+        run: echo "name=github-pages-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+
+      - name: Upload the Pages artifact
+        if: inputs.provider == 'pages'
+        uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          name: ${{ steps.pages.outputs.name }}
+          path: site
+
       # A marker finds this workflow's own comment; --edit-last would overwrite whichever bot comment is newest (sync-prs
       # also comments).
       - name: Comment the preview links
         continue-on-error: true   # the deploy is live either way
         env:
           URL: ${{ inputs.preview-url }}
+          PROVIDER: ${{ inputs.provider }}
         run: |
+          # Pages is deployed by the caller's next job, and its cache holds an older version for up to 10 minutes.
+          state=deployed when=''
+          if test "$PROVIDER" = pages; then state=built when=', live in a few minutes'; fi
           marker='<!-- pr-previews -->'
           post() {
             n=$1; body=$2
@@ -519,7 +559,7 @@ jobs:
           $body" </dev/null; fi
           }
           failed=''
-          while read -r n sha; do post "$n" "**Preview:** ${URL//\{n\}/$n} (deployed \`$sha\`)" || failed="$failed #$n"; done < "$RUNNER_TEMP/live.txt"
+          while read -r n sha; do post "$n" "**Preview:** ${URL//\{n\}/$n} ($state \`$sha\`$when)" || failed="$failed #$n"; done < "$RUNNER_TEMP/live.txt"
           while read -r n sha run; do post "$n" "**No preview available:** \`$sha\` did not build. [Run]($run)" || failed="$failed #$n"; done < "$RUNNER_TEMP/skipped.txt"
           if test -n "$failed"; then
             echo "Could not comment the preview link on:$failed" | tee -a "$GITHUB_STEP_SUMMARY"
