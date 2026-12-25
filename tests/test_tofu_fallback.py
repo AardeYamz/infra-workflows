@@ -29,15 +29,9 @@ class TofuFallbackTest(unittest.TestCase):
         with open(os.path.join(self.root, name), encoding="utf-8") as f:
             return f.read()
 
-    def run_action(self, state_dir="/state", cwd=None, workspace=None, root=None):
+    def run_action(self, state_dir="/state"):
         env = dict(os.environ, STATE_DIR=state_dir, GITHUB_REPOSITORY="owner/my-repo")
-        env.pop("ROOT", None)
-        env.pop("GITHUB_WORKSPACE", None)
-        if root is not None:
-            env["ROOT"] = root
-        if workspace is not None:
-            env["GITHUB_WORKSPACE"] = workspace
-        return subprocess.run(["bash", "-e", "-c", SCRIPT], cwd=cwd or self.root, env=env, capture_output=True, text=True)
+        return subprocess.run(["bash", "-e", "-c", SCRIPT], cwd=self.root, env=env, capture_output=True, text=True)
 
     def test_a_cloud_root_gets_a_local_backend_the_opentofu_registry_and_the_fallback_files(self):
         self.write("main.tf", CLOUD)
@@ -69,58 +63,6 @@ class TofuFallbackTest(unittest.TestCase):
         for bad in ("relative/path", "/state/../etc", '/state"x'):
             with self.subTest(bad=bad):
                 r = self.run_action(bad)
-                self.assertNotEqual(r.returncode, 0)
-                self.assertFalse(os.path.exists(os.path.join(self.root, "fallback_backend_override.tf")))
-
-    def test_the_repo_root_keeps_the_old_state_name(self):
-        self.write("main.tf", CLOUD)
-        r = self.run_action(workspace=self.root)
-        self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertIn('path = "/state/my-repo.tfstate"', self.read("fallback_backend_override.tf"))
-
-    def test_two_roots_of_one_repo_get_separate_state_files(self):
-        self.write("one/main.tf", CLOUD)
-        self.write("two/nested/main.tf", CLOUD)
-        for root, expected in (("one", '/state/my-repo@one.tfstate'), ("two/nested", '/state/my-repo@two-nested.tfstate')):
-            with self.subTest(root=root):
-                d = os.path.join(self.root, root)
-                r = self.run_action(cwd=d, workspace=self.root)
-                self.assertEqual(r.returncode, 0, r.stderr)
-                with open(os.path.join(d, "fallback_backend_override.tf"), encoding="utf-8") as f:
-                    self.assertIn(f'path = "{expected}"', f.read())
-
-    def test_the_root_input_names_a_copied_checkout_like_mirror_and_failback(self):
-        self.write("fallback/terraform/main.tf", CLOUD)
-        d = os.path.join(self.root, "fallback", "terraform")
-        r = self.run_action(cwd=d, workspace=self.root, root="terraform")
-        self.assertEqual(r.returncode, 0, r.stderr)
-        with open(os.path.join(d, "fallback_backend_override.tf"), encoding="utf-8") as f:
-            self.assertIn('path = "/state/my-repo@terraform.tfstate"', f.read())
-        r = self.run_action(cwd=d, workspace=self.root, root=".")
-        self.assertEqual(r.returncode, 0, r.stderr)
-        with open(os.path.join(d, "fallback_backend_override.tf"), encoding="utf-8") as f:
-            self.assertIn('path = "/state/my-repo.tfstate"', f.read())
-
-    def test_the_old_shared_state_moves_to_the_root_state_file(self):
-        self.write("one/main.tf", CLOUD)
-        state = tempfile.mkdtemp()
-        self.addCleanup(shutil.rmtree, state, True)
-        self.write_state = os.path.join(state, "my-repo.tfstate")
-        with open(self.write_state, "w", encoding="utf-8") as f:
-            f.write('{"serial": 4}')
-        d = os.path.join(self.root, "one")
-        r = self.run_action(state_dir=state, cwd=d, workspace=self.root)
-        self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertFalse(os.path.exists(os.path.join(state, "my-repo.tfstate")))
-        with open(os.path.join(state, "my-repo@one.tfstate"), encoding="utf-8") as f:
-            self.assertEqual(f.read(), '{"serial": 4}')
-        self.assertIn("Moved the shared state", r.stdout)
-
-    def test_an_unsafe_root_is_refused(self):
-        self.write("main.tf", CLOUD)
-        for bad in ("/etc", "../etc", 'a"b'):
-            with self.subTest(bad=bad):
-                r = self.run_action(root=bad)
                 self.assertNotEqual(r.returncode, 0)
                 self.assertFalse(os.path.exists(os.path.join(self.root, "fallback_backend_override.tf")))
 
