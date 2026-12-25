@@ -15,22 +15,22 @@ inputs:
     default: enforced
   state-directory:
     description: Folder on the runner that holds the state. Set, it must be a mount point.
-    default: ''
+    default: ""
   broker-url:
     description: Token broker address, when the job asked it for a token.
-    default: ''
+    default: ""
   broker-source:
     description: The broker-token step's source output.
-    default: ''
+    default: ""
   has-pat:
     description: "'true' when there is a github-token secret to fall back on."
-    default: 'false'
+    default: "false"
   identity-token-env:
     description: Variable to put GitHub's OIDC token in (with identity-token-audience).
-    default: ''
+    default: ""
   identity-token-audience:
     description: Audience of that token.
-    default: ''
+    default: ""
 
 runs:
   using: composite

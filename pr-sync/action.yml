@@ -10,7 +10,7 @@ inputs:
     required: true
   ci-owned-paths:
     description: Space-separated paths or pathspec globs only CI writes (version stamps, dist/); the default branch's copy wins.
-    default: ''
+    default: ""
 
 runs:
   using: composite

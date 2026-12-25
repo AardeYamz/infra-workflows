@@ -6,15 +6,18 @@ It lives here because this repo is public: both repos, and their CI, can downloa
 
 ```js
 import { open, reporter } from "./lib.mjs";
-const { page, errors, close } = await open(dir, { width: 390, headers: { "Content-Security-Policy": "..." } });
+const { page, errors, close } = await open(dir, {
+  width: 390,
+  headers: { "Content-Security-Policy": "..." },
+});
 ```
 
-| Option of `open` | Default | Does |
-|---|---|---|
-| `width`, `height` | 1280, 900 | viewport |
-| `latency` | 120 | average ms before a tile answers |
-| `leaflet` | `LEAFLET_JS` | serve `leaflet.js` from this file instead of cdnjs |
-| `headers` | none | extra headers on every file served, e.g. the live site's CSP |
+| Option of `open`  | Default      | Does                                                         |
+| ----------------- | ------------ | ------------------------------------------------------------ |
+| `width`, `height` | 1280, 900    | viewport                                                     |
+| `latency`         | 120          | average ms before a tile answers                             |
+| `leaflet`         | `LEAFLET_JS` | serve `leaflet.js` from this file instead of cdnjs           |
+| `headers`         | none         | extra headers on every file served, e.g. the live site's CSP |
 
 ## Using it
 

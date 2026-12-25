@@ -49,23 +49,23 @@ on:
       body:
         description: PR body (notes are appended per repo).
         type: string
-        default: ''
+        default: ""
       cmd:
         description: Default bump command for entries that have none of their own.
         type: string
-        default: ''
+        default: ""
       paths:
         description: Default space-separated paths to commit.
         type: string
-        default: ''
+        default: ""
       env:
         description: JSON object of extra environment variables for every cmd.
         type: string
-        default: '{}'
+        default: "{}"
       runs-on:
         description: Runner label. Empty means the caller's vars.RUNNER, else ubuntu-26.04.
         type: string
-        default: ''
+        default: ""
 
 permissions: {}
 
@@ -86,7 +86,7 @@ jobs:
           url: ${{ inputs.broker-url }}
           grant: ${{ inputs.grant }}
           targets: '["${{ matrix.entry.repo }}"]'
-          fallback-token: ''
+          fallback-token: ""
 
       - name: Require the broker's token
         env:
@@ -138,7 +138,7 @@ jobs:
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: 3.x
-          cache: ''
+          cache: ""
 
       - name: Run the bump
         working-directory: repo
@@ -183,7 +183,7 @@ jobs:
           url: ${{ inputs.broker-url }}
           grant: ${{ inputs.grant }}
           targets: '["${{ matrix.entry.repo }}"]'
-          fallback-token: ''
+          fallback-token: ""
 
       - name: Require the broker's token
         env:

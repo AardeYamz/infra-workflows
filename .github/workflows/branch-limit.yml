@@ -38,7 +38,7 @@ on:
       runs-on:
         description: Runner label. Empty means the caller's vars.RUNNER, else ubuntu-26.04.
         type: string
-        default: ''
+        default: ""
 
 permissions:
   contents: read

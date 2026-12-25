@@ -137,7 +137,7 @@ on:
           Scan the new commits for secrets with gitleaks and fail on a finding: true (every repo), auto (public repos only) or
           false.
         type: string
-        default: 'true'
+        default: "true"
       osv-scanner:
         description: >-
           Check dependencies against osv.dev: fail a pull request that adds a vulnerability, report the rest.
@@ -168,11 +168,11 @@ on:
       d2-layout:
         description: Layout engine for d2-check (dagre, elk or tala). Empty uses each diagram's own vars.
         type: string
-        default: ''
+        default: ""
       d2-pad:
         description: Padding in pixels for d2-check. Empty uses each diagram's own vars.
         type: string
-        default: ''
+        default: ""
       dependency-review:
         description: Review dependency changes on pull requests.
         type: boolean
@@ -184,47 +184,47 @@ on:
       test:
         description: Test command, run in the repo root. Empty skips the test job.
         type: string
-        default: ''
+        default: ""
       tests:
         description: >-
           JSON list of parallel test jobs: [{"name": "...", "run": "...", "install": "...", "node-version": "...",
           "python-version": "...", "node-cache": "...", "python-cache": "...", "cache-dependency-path": "...",
           "timeout-minutes": 15}]. Only name and run are required.
         type: string
-        default: ''
+        default: ""
       install:
         description: Install command run before the test. Empty for none.
         type: string
-        default: ''
+        default: ""
       node-version:
         description: Node version for the test job. Empty skips Node.
         type: string
-        default: ''
+        default: ""
       python-version:
         description: Python version for the test job. Empty skips Python.
         type: string
-        default: ''
+        default: ""
       node-cache:
         description: >-
           Package manager whose downloads setup-node caches (npm, yarn or pnpm). Empty for none. Needs a lockfile: set
           cache-dependency-path when it is not in the repo root.
         type: string
-        default: ''
+        default: ""
       python-cache:
         description: >-
           Package manager whose downloads setup-python caches (pip, pipenv or poetry). Empty for none. Needs a requirements
           or lock file: set cache-dependency-path when it is not found by default.
         type: string
-        default: ''
+        default: ""
       cache-dependency-path:
         description: Lockfile or requirements paths (newline-separated, globs allowed) that key node-cache and python-cache.
         type: string
-        default: ''
+        default: ""
       docs-only-paths:
         description: >-
           Space-separated git pathspecs that do not need the tests. A pull request that changes only these skips the test job.
         type: string
-        default: ':(glob)**/*.md :(glob)docs/** LICENSE .gitignore'
+        default: ":(glob)**/*.md :(glob)docs/** LICENSE .gitignore"
       branch-limit:
         description: >-
           Fail a pull request while the repo has more branches than max-branches (branch-limit.yml). Needs
@@ -249,17 +249,17 @@ on:
       broker-url:
         description: Token broker address for sync-prs. Empty does nothing.
         type: string
-        default: ''
+        default: ""
       ci-owned-paths:
         description: Space-separated paths or pathspec globs only CI writes (sync-prs); main's copy wins in a merge.
         type: string
-        default: ''
+        default: ""
       required:
         description: >-
           Space-separated jobs that must succeed for `ci / gate` to pass (diagrams prettier actionlint zizmor gitleaks osv-scanner
           sast codeql dependency-review branch-limit test tests). Empty means every job the caller turned on.
         type: string
-        default: ''
+        default: ""
       harden-runner:
         description: >-
           Public repos only (ignored elsewhere): record the outbound connections of the jobs that install and run code,
@@ -273,7 +273,7 @@ on:
       runs-on:
         description: Runner label. Empty means the caller's vars.RUNNER, else ubuntu-26.04.
         type: string
-        default: ''
+        default: ""
 
 permissions:
   contents: read
@@ -290,8 +290,8 @@ jobs:
     runs-on: ${{ inputs.runs-on || vars.RUNNER || 'ubuntu-26.04' }}
     timeout-minutes: 10
     permissions:
-      contents: read       # compares the two ends of the push
-      pull-requests: read  # which PR a commit came from
+      contents: read # compares the two ends of the push
+      pull-requests: read # which PR a commit came from
     steps:
       - name: Every commit in this push came from a merged PR
         shell: bash
@@ -925,7 +925,19 @@ jobs:
   # job succeeded, so an unfinished or failed job can never be merged past.
   gate:
     if: always()
-    needs: [lint, scan, codeql, dependency-review, branch-limit, changes, test, test-hardened, tests, tests-hardened]
+    needs:
+      [
+        lint,
+        scan,
+        codeql,
+        dependency-review,
+        branch-limit,
+        changes,
+        test,
+        test-hardened,
+        tests,
+        tests-hardened,
+      ]
     runs-on: ${{ inputs.runs-on || vars.RUNNER || 'ubuntu-26.04' }}
     timeout-minutes: 5
     permissions:

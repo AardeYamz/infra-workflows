@@ -43,24 +43,24 @@ on:
           Space-separated paths or git pathspec globs that only CI writes (version stamps, dist/). In a merge, the base
           branch's copy always wins, so they never count as a conflict.
         type: string
-        default: ''
+        default: ""
       dispatch-workflows:
         description: >-
           Space-separated workflow files to run with workflow_dispatch on each branch this updates. A push made with
           GITHUB_TOKEN does not trigger pull_request workflows, so without this the new head has no checks. The caller
           must grant actions: write.
         type: string
-        default: ''
+        default: ""
       dispatch-on-base:
         description: >-
           Space-separated workflow files to run once on the base branch when at least one PR was updated (e.g. a deploy
           that republishes every PR's preview). The caller must grant actions: write.
         type: string
-        default: ''
+        default: ""
       runs-on:
         description: Runner label. Empty means the caller's vars.RUNNER, else ubuntu-26.04.
         type: string
-        default: ''
+        default: ""
 
     outputs:
       updated:
@@ -92,7 +92,7 @@ jobs:
         with:
           ref: ${{ inputs.base }}
           fetch-depth: 0
-          persist-credentials: false   # the token is passed through the environment below, never written to .git/config
+          persist-credentials: false # the token is passed through the environment below, never written to .git/config
 
       - name: Merge the base branch into each open PR
         id: merge

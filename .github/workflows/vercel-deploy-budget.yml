@@ -32,11 +32,11 @@ on:
       team-id:
         description: Vercel team id (team_...) or slug that owns the projects. Give this or the secret `vercel-team-id`.
         type: string
-        default: ''
+        default: ""
       project-ids:
         description: Comma-separated project ids or names to count. Empty counts the whole team (the limit is per team).
         type: string
-        default: ''
+        default: ""
       limit:
         description: The plan's deployments-per-window cap (Hobby is 100 per 24 hours).
         type: number
@@ -56,7 +56,7 @@ on:
       runs-on:
         description: Runner label. Empty means the caller's vars.RUNNER, else ubuntu-26.04.
         type: string
-        default: ''
+        default: ""
     secrets:
       vercel-token:
         description: Vercel API token with read access to the team's deployments.

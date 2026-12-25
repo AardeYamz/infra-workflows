@@ -6,9 +6,9 @@
 
 ```d2
 c -> d: label
-``` 
+```
 
-~~~d2
+```d2
 e: {shape: cylinder}
 e -> f
-~~~
+```

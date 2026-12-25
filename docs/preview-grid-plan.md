@@ -48,13 +48,13 @@ The action reads the staged list from `site/.previews`, so it runs in `preview-d
 
 All optional; with `index: false` (the default) nothing changes for existing callers.
 
-| Input | Default | Meaning |
-| --- | --- | --- |
-| `index` | `false` | Write the grid page and `prs.json`. |
-| `index-path` | `''` | Folder under `site/` for the page (`''` is the site root). Must not collide with `main-dest`. |
-| `index-title` | `PR previews` | Page title and heading. |
-| `index-theme` | `''` | Base URL of a theme folder holding `yl-theme.css` and `yl-theme.js`; `{version}` is replaced by the version read from `index-theme-file`. Empty: no theme, AG Grid's own Quartz look. |
-| `index-theme-file` | `theme.json` | JSON file in the caller's default-branch checkout whose `.version` fills `{version}`. Read only when `index-theme` contains `{version}`; fails the job if missing. |
+| Input              | Default       | Meaning                                                                                                                                                                               |
+| ------------------ | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `index`            | `false`       | Write the grid page and `prs.json`.                                                                                                                                                   |
+| `index-path`       | `''`          | Folder under `site/` for the page (`''` is the site root). Must not collide with `main-dest`.                                                                                         |
+| `index-title`      | `PR previews` | Page title and heading.                                                                                                                                                               |
+| `index-theme`      | `''`          | Base URL of a theme folder holding `yl-theme.css` and `yl-theme.js`; `{version}` is replaced by the version read from `index-theme-file`. Empty: no theme, AG Grid's own Quartz look. |
+| `index-theme-file` | `theme.json`  | JSON file in the caller's default-branch checkout whose `.version` fills `{version}`. Read only when `index-theme` contains `{version}`; fails the job if missing.                    |
 
 Nothing repo-specific goes into this public repo: the theme host, title and path all come from the caller. v3's caller
 would set:
@@ -89,13 +89,13 @@ v3 links each row to `/pr-<n>/`, which is wrong for callers whose previews live 
 
 ## Per-caller notes
 
-| Repo | Provider | Where the page could go | Watch out for |
-| --- | --- | --- | --- |
-| v3.yannislam.org | Vercel | `''` (root; no main build) | Drop steps 1–3 from `stage-command`, keep `vercel.json`. |
-| lam-yan-lik | Cloudflare | `prs` (main is the root) | Its `_headers` rule covers `/pr-*` only; add `noindex` for `/prs/*`. |
-| yl-37-bestick-rd | Cloudflare | `37/prs` | Its `/*` CSP allows scripts from `'self'` and cdnjs only, so AG Grid (jsDelivr) and the theme JS would be blocked. Either detach the CSP for `/37/prs/*` (`! Content-Security-Policy` in `_headers`) and set a looser one there, or add jsDelivr and `theme.yannislam.org` to `script-src`. The Worker route is `projects.yannislam.org/37*`; check the page is reachable at the preview host too. |
-| yl-timeline | Cloudflare (Access) | `timeline/prs` | Behind Access like the rest of its previews; nothing else. |
-| yl-trips | Cloudflare | open question | Staged under `_main` / `_prs/{n}` and mapped by the Worker and exact routes in `wrangler.jsonc`. Needs a new route (`pr.yannisl.am/trips/prs*`) and a Worker mapping, or skip it here. |
+| Repo             | Provider            | Where the page could go    | Watch out for                                                                                                                                                                                                                                                                                                                                                                                      |
+| ---------------- | ------------------- | -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| v3.yannislam.org | Vercel              | `''` (root; no main build) | Drop steps 1–3 from `stage-command`, keep `vercel.json`.                                                                                                                                                                                                                                                                                                                                           |
+| lam-yan-lik      | Cloudflare          | `prs` (main is the root)   | Its `_headers` rule covers `/pr-*` only; add `noindex` for `/prs/*`.                                                                                                                                                                                                                                                                                                                               |
+| yl-37-bestick-rd | Cloudflare          | `37/prs`                   | Its `/*` CSP allows scripts from `'self'` and cdnjs only, so AG Grid (jsDelivr) and the theme JS would be blocked. Either detach the CSP for `/37/prs/*` (`! Content-Security-Policy` in `_headers`) and set a looser one there, or add jsDelivr and `theme.yannislam.org` to `script-src`. The Worker route is `projects.yannislam.org/37*`; check the page is reachable at the preview host too. |
+| yl-timeline      | Cloudflare (Access) | `timeline/prs`             | Behind Access like the rest of its previews; nothing else.                                                                                                                                                                                                                                                                                                                                         |
+| yl-trips         | Cloudflare          | open question              | Staged under `_main` / `_prs/{n}` and mapped by the Worker and exact routes in `wrangler.jsonc`. Needs a new route (`pr.yannisl.am/trips/prs*`) and a Worker mapping, or skip it here.                                                                                                                                                                                                             |
 
 ## Steps
 

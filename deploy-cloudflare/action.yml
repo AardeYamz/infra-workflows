@@ -10,16 +10,16 @@ inputs:
     required: true
   access-gated:
     description: "`true` passes access-aud to the Worker as ACCESS_AUD, and fails if it is empty. It also installs @aardeyamz/infra-cf-worker (the Access-gated Worker) in the caller's node_modules, so its Worker can import it."
-    default: 'false'
+    default: "false"
   access-aud:
     description: The Access audience tag(s), comma-separated.
-    default: ''
+    default: ""
   keep-routes:
     description: "`true` uploads a version and makes it live (`wrangler versions`), leaving routes and domains alone. Works with a token limited to one Worker; `wrangler deploy` saves the routes every time, which that token may not."
-    default: 'false'
+    default: "false"
   wrangler-version:
     description: Wrangler version to deploy with. Bump it here.
-    default: '4.169.1'
+    default: "4.169.1"
 
 runs:
   using: composite
