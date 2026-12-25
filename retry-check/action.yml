@@ -6,7 +6,7 @@ description: >-
 
 inputs:
   max-attempts:
-    description: Total attempts, the first included (only logged here; the calling job's `if:` enforces it).
+    description: Total attempts, the first included. Once the failed run's attempt reaches it, `rerun` is false.
     default: "3"
   delay-seconds:
     description: Wait before the first re-run; it doubles with each attempt.
@@ -42,6 +42,12 @@ runs:
         MAX_DELAY: ${{ inputs.max-delay-seconds }}
         ONLY_INFRA: ${{ inputs.only-infra }}
       run: |
+        # Enforced here too, so a caller that forgets its `if:` cannot loop past the limit.
+        if (( ATTEMPT >= MAX )); then
+          echo "$NAME (run $RUN_ID) failed on attempt $ATTEMPT of $MAX; no attempt left, not re-running"
+          echo "rerun=false" >> "$GITHUB_OUTPUT"
+          exit 0
+        fi
         # Wait first: a host that just rebooted or restarted Docker gets time to bring its runners back, and GitHub time to
         # finish storing the failed jobs' logs, which the check reads. DELAY after the first failure, doubling, capped.
         cap=$(( MAX_DELAY > 1800 ? 1800 : MAX_DELAY ))
