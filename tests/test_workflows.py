@@ -467,7 +467,7 @@ class PreviewDeploySettingsTest(StepTest):
     workflow = "preview-deploy.yml"
 
     def test_needs_exactly_one_known_way_to_deploy(self):
-        for provider, command, ok in (("cloudflare", "", 0), ("vercel", "", 0), ("", "deploy", 0),
+        for provider, command, ok in (("cloudflare", "", 0), ("vercel", "", 0), ("pages", "", 0), ("", "deploy", 0),
                                       ("", "", 1), ("cloudflare", "deploy", 1), ("netlify", "", 1)):
             r = self.run_step("Check the deploy settings", PROVIDER=provider, DEPLOY=command)
             self.assertEqual(r.returncode, ok, (provider, command, r.stdout))
@@ -478,6 +478,12 @@ class PreviewDeploySettingsTest(StepTest):
             self.assertIn(f"        if: inputs.provider == '{provider}'\n", text)
             self.assertIn(f"        uses: $/deploy-{provider}\n", text)
             self.assertTrue(action_script(f"deploy-{provider}"))
+
+    def test_pages_uploads_an_artifact_named_by_attempt(self):
+        self.assertIn('"name=github-pages-$GITHUB_RUN_ATTEMPT"', step(self.workflow, "Name the Pages artifact"))
+        text = step(self.workflow, "Upload the Pages artifact")
+        self.assertIn("        if: inputs.provider == 'pages'\n", text)
+        self.assertIn("          name: ${{ steps.pages.outputs.name }}\n          path: site\n", text)
 
 
 class PreviewDataOnlyTest(StepTest):
