@@ -1,14 +1,22 @@
 name: Point an HCP Terraform root at OpenTofu's state
 description: >-
   Turns a root written for HCP Terraform into one OpenTofu can run, for as long as the job lasts: replaces its cloud block
-  with a local backend, <state-directory>/<repo>.tfstate, and points the lock file at OpenTofu's registry, which serves the
-  same provider releases, so the versions stay HCP's. Then copies <root>/fallback/override.tf and fallback/imports.tf into
-  the root, if the repo has them, for whatever else differs. A root without a cloud block is left as it is.
+  with a local backend, <state-directory>/<repo>.tfstate for the repo-root directory or
+  <state-directory>/<repo>@<root with / as ->.tfstate for another root, and points the lock file at OpenTofu's registry,
+  which serves the same provider releases, so the versions stay HCP's. A root that still finds the old shared
+  <repo>.tfstate takes it along only when the checkout shows it is the repo's only root; with two roots it stops and says
+  to move the file by hand. Then copies <root>/fallback/override.tf and fallback/imports.tf into the root, if the repo
+  has them, for whatever else differs. A root without a cloud block is left as it is.
 
 inputs:
   directory:
     description: OpenTofu root directory.
     required: true
+  root:
+    description: >-
+      The root's path in the repository, when directory is a copy of it (terraform-mirror and terraform-failback copy the
+      root under fallback/). Empty means directory itself, relative to the workspace.
+    default: ""
   state-directory:
     description: Folder that holds the state.
     default: /state
@@ -21,11 +29,52 @@ runs:
       working-directory: ${{ inputs.directory }}
       env:
         STATE_DIR: ${{ inputs.state-directory }}
+        ROOT: ${{ inputs.root }}
       run: |
         grep -qE '^[[:space:]]*cloud[[:space:]]*[{]' ./*.tf || exit 0
         [[ "$STATE_DIR" =~ ^/[A-Za-z0-9_./-]+$ ]] || { echo "::error::state-directory must be an absolute path."; exit 1; }
         case "$STATE_DIR" in *..*) echo "::error::state-directory must not contain .."; exit 1 ;; esac
-        printf 'terraform {\n  backend "local" {\n    path = "%s/%s.tfstate"\n  }\n}\n' "$STATE_DIR" "${GITHUB_REPOSITORY#*/}" \
+        # The root's path in the repository names its state file, so two roots of one repo do not share one.
+        root="${ROOT:-}"
+        if [ -z "$root" ] && [ -n "${GITHUB_WORKSPACE:-}" ]; then
+          root=$(realpath -m --relative-to="$GITHUB_WORKSPACE" "$PWD")
+        fi
+        root="${root#./}"
+        [ -n "$root" ] || root="."
+        [[ "$root" =~ ^[A-Za-z0-9_./-]+$ && "$root" != /* && "$root" != *..* ]] ||
+          { echo "::error::root must be a relative path inside the repository."; exit 1; }
+        repo="${GITHUB_REPOSITORY#*/}"
+        old="$STATE_DIR/$repo.tfstate"
+        if [ "$root" = "." ]; then state="$old"; else state="$STATE_DIR/$repo@${root//\//-}.tfstate"; fi
+        # A root that gets a state file of its own takes the old shared one along, so its state is not orphaned. It does so
+        # only when the checkout shows this is the repo's only cloud root: with two roots the old file's owner is not known,
+        # so stop and let the operator move it to the right root's file.
+        if [ "$state" != "$old" ] && [ -e "$old" ] && [ ! -e "$state" ]; then
+          # terraform-mirror and terraform-failback check out a copy of the repo under hcp/: scan that, not the copies.
+          scan="${GITHUB_WORKSPACE:-}"
+          [ -z "$scan" ] || [ ! -d "$scan/hcp" ] || scan="$scan/hcp"
+          roots=
+          if [ -n "$scan" ] && [ -d "$scan" ]; then
+            roots=$(cd "$scan" && grep -rlE --include='*.tf' '^[[:space:]]*cloud[[:space:]]*[{]' . 2>/dev/null |
+              grep -vE '^\./(modules|\.terraform|fallback)(/|$)|/(modules|\.terraform|fallback)/' |
+              xargs -r -n1 dirname | sed 's#^\./##' | sort -u)
+          fi
+          other=$(printf '%s\n' "$roots" | grep -vxF -- "$root" | grep -v '^$' | tr '\n' ' ')
+          if [ -z "$roots" ]; then
+            echo "::error::The old shared state $old cannot be moved safely: cannot tell how many Terraform roots this repo has. Move it by hand to $state if it belongs to root $root, then run again."
+            exit 1
+          elif [ -n "$other" ] && ! printf '%s\n' "$roots" | grep -qxF -- '.'; then
+            echo "::error::The old shared state $old cannot be moved safely: the repo has more than one Terraform root ($(echo $roots)), so its owner is not known. Move it by hand to $state if it belongs to root $root, then run again."
+            exit 1
+          elif [ -n "$other" ]; then
+            # The repo-root directory keeps <repo>.tfstate, so the old shared file stays with it.
+            echo "The old shared state $old stays with the repo-root Terraform root; root $root uses $state."
+          else
+            mv -- "$old" "$state" || { echo "::error::Could not move $old to $state."; exit 1; }
+            echo "Moved the shared state $old to $state for root $root."
+          fi
+        fi
+        printf 'terraform {\n  backend "local" {\n    path = "%s"\n  }\n}\n' "$state" \
           > fallback_backend_override.tf
         if [ -f fallback/override.tf ]; then cp fallback/override.tf fallback_override.tf; fi
         if [ -f fallback/imports.tf ]; then cp fallback/imports.tf fallback_imports.tf; fi
