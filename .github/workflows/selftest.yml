@@ -48,7 +48,7 @@ jobs:
           code=false
           while IFS= read -r f; do
             case "$f" in
-              tests/*|mermaid-lint/*|d2-lint/*) code=true ;;
+              tests/*|mermaid-lint/*|d2-lint/*|prettier/*) code=true ;;
               *.md|docs/*|LICENSE|.gitignore) ;;
               *) code=true ;;
             esac
@@ -67,6 +67,16 @@ jobs:
           persist-credentials: false
       - uses: ./mermaid-lint
       - uses: ./d2-lint
+      - name: Prettier fails on an unformatted file
+        shell: bash
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund --prefix prettier
+          p=prettier/node_modules/prettier/bin/prettier.cjs
+          dir=$(mktemp -d)
+          printf 'const a = 1;\n' > "$dir/good.js"
+          printf 'const   a=1\n' > "$dir/bad.js"
+          node "$p" --check "$dir/good.js"
+          if node "$p" --check "$dir/bad.js"; then echo "::error::Prettier passed an unformatted file"; exit 1; fi
       # The venv sees the system packages, so the tests find what they did without it.
       - name: Script tests
         run: |
@@ -102,14 +112,14 @@ jobs:
     if: github.event_name == 'pull_request'
     permissions:
       contents: read
-      pull-requests: write   # comments which branches to delete
+      pull-requests: write # comments which branches to delete
     uses: ./.github/workflows/branch-limit.yml
 
   diagrams:
     uses: ./.github/workflows/diagram-lint.yml
     with:
       d2: true
-      changed-only: false   # test the linting itself, whatever the PR changes
+      changed-only: false # test the linting itself, whatever the PR changes
 
   zizmor:
     permissions:
@@ -142,14 +152,15 @@ jobs:
   ci:
     permissions:
       contents: read
-      pull-requests: write     # lists changed files, and branch-limit comments on the PR
-      security-events: write   # zizmor and codeql upload SARIF
+      pull-requests: write # lists changed files, and branch-limit comments on the PR
+      security-events: write # zizmor and codeql upload SARIF
       actions: read
-      id-token: write          # the nested sync-prs job; GitHub checks it at start even with sync-prs off
+      id-token: write # the nested sync-prs job; GitHub checks it at start even with sync-prs off
     uses: ./.github/workflows/ci.yml
     with:
+      prettier: true
       d2: true
-      zizmor-advanced-security: false   # the `zizmor` job above uploads the SARIF
+      zizmor-advanced-security: false # the `zizmor` job above uploads the SARIF
       codeql: true
       dependency-review: true
       branch-limit: true
@@ -158,4 +169,4 @@ jobs:
       # Two parallel test jobs (ci / tests (node), ci / tests (shell)) to exercise the matrix and the gate.
       tests: >-
         [{"name": "node", "run": "node --version"},
-         {"name": "shell", "run": "echo parallel", "install": "true"}]
+         {"name": "shell", "run": "python3 --version", "install": "true", "python-version": "3.x"}]

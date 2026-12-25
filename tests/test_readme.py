@@ -21,7 +21,7 @@ class ReadmeTest(unittest.TestCase):
 
     def test_pinned_versions_match_the_files(self):
         table = README.split("## Pinned tool versions", 1)[1].split("\n## ", 1)[0]
-        rows = re.findall(r"^\| [^|]+ \| `\^?([^`]+)` \| \[`[^`]+`\]\(([^)]+)\)", table, re.M)
+        rows = re.findall(r"^\| [^|]+ \| `\^?([^`]+)` +\| \[`[^`]+`\]\(([^)]+)\)", table, re.M)
         self.assertGreater(len(rows), 10)
         for version, link in rows:
             path = ROOT / link

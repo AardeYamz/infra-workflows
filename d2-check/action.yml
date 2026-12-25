@@ -5,11 +5,11 @@ description: >-
 
 inputs:
   layout:
-    description: 'Layout engine applied to every diagram (dagre, elk or tala). Empty uses each diagram''s own vars.'
-    default: ''
+    description: "Layout engine applied to every diagram (dagre, elk or tala). Empty uses each diagram's own vars."
+    default: ""
   pad:
-    description: 'Pixels of padding around every diagram. Empty uses each diagram''s own vars.'
-    default: ''
+    description: "Pixels of padding around every diagram. Empty uses each diagram's own vars."
+    default: ""
 
 runs:
   using: composite

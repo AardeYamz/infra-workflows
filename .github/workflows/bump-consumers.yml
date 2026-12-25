@@ -26,7 +26,7 @@ on:
       tag:
         description: Release tag to bump consumers to (default is the newest vX.Y.Z tag).
         type: string
-        default: ''
+        default: ""
       allow-older:
         description: Bump to this tag even when a newer one exists (to roll consumers back).
         type: boolean
@@ -58,7 +58,7 @@ jobs:
           url: ${{ vars.BROKER_URL }}
           grant: consumers-list
           targets: '["dev-repos"]'
-          fallback-token: ''
+          fallback-token: ""
       - name: Require the broker's token
         env:
           SOURCE: ${{ steps.broker.outputs.source }}
@@ -96,8 +96,8 @@ jobs:
     runs-on: ${{ vars.RUNNER || 'ubuntu-26.04' }}
     timeout-minutes: 65
     permissions:
-      actions: read   # the run's jobs
-      checks: read    # their annotations
+      actions: read # the run's jobs
+      checks: read # their annotations
       contents: read
       id-token: write # the token for the table
     steps:
@@ -110,7 +110,7 @@ jobs:
           url: ${{ vars.BROKER_URL }}
           grant: bump-tracker
           targets: '["dev-repos"]'
-          fallback-token: ''
+          fallback-token: ""
       - name: Require the broker's token
         env:
           SOURCE: ${{ steps.broker.outputs.source }}
@@ -144,7 +144,7 @@ jobs:
           url: ${{ vars.BROKER_URL }}
           grant: bump-consumers
           targets: '["${{ matrix.entry.repo }}"]'
-          fallback-token: ''
+          fallback-token: ""
       - name: Require the broker's token
         env:
           SOURCE: ${{ steps.broker.outputs.source }}
@@ -164,20 +164,20 @@ jobs:
           SHA: ${{ needs.release.outputs.sha }}
           ALLOW_OLDER: ${{ inputs.allow-older == true }}
         run: |
-            if [ "$ALLOW_OLDER" != true ]; then
-              tags=$(git ls-remote --tags --refs --sort=-v:refname "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" 'v[0-9]*.[0-9]*.[0-9]*')
-              newest=${tags%%$'\n'*}
-              newest=${newest##*refs/tags/}
-              [ -n "$newest" ] || { echo "::error::Could not read the release tags."; exit 1; }
-              if [ "$TAG" != "$newest" ] && [ "$(printf '%s\n' "$TAG" "$newest" | sort -V | sed -n 1p)" = "$TAG" ]; then
-                echo "::error::$TAG is older than $newest: not moving this repo back."
-                exit 1
-              fi
+          if [ "$ALLOW_OLDER" != true ]; then
+            tags=$(git ls-remote --tags --refs --sort=-v:refname "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" 'v[0-9]*.[0-9]*.[0-9]*')
+            newest=${tags%%$'\n'*}
+            newest=${newest##*refs/tags/}
+            [ -n "$newest" ] || { echo "::error::Could not read the release tags."; exit 1; }
+            if [ "$TAG" != "$newest" ] && [ "$(printf '%s\n' "$TAG" "$newest" | sort -V | sed -n 1p)" = "$TAG" ]; then
+              echo "::error::$TAG is older than $newest: not moving this repo back."
+              exit 1
             fi
-            shopt -s nullglob
-            files=(.github/workflows/*.yml .github/workflows/*.yaml)
-            [ ${#files[@]} -gt 0 ] || exit 0
-            perl -pi -e 's{AardeYamz/infra-workflows/([\w./-]+@)[0-9a-f]{40}( +# +)v\d+\.\d+\.\d+}{AardeYamz/infra-workflows/$1$ENV{SHA}$2$ENV{TAG}}g' "${files[@]}"
+          fi
+          shopt -s nullglob
+          files=(.github/workflows/*.yml .github/workflows/*.yaml)
+          [ ${#files[@]} -gt 0 ] || exit 0
+          perl -pi -e 's{AardeYamz/infra-workflows/([\w./-]+@)[0-9a-f]{40}( +# +)v\d+\.\d+\.\d+}{AardeYamz/infra-workflows/$1$ENV{SHA}$2$ENV{TAG}}g' "${files[@]}"
 
       - id: pr
         uses: peter-evans/create-pull-request@197560e40247a4a511e4a792e6dbcfbcabd37b03 # v8.1.4
@@ -202,7 +202,7 @@ jobs:
           BRANCH: chore/workflows-bump
           METHOD: squash
           WAIT_MINUTES: 60
-          MAX_ATTEMPTS: 3  # the consumers' retry-failed max-attempts
+          MAX_ATTEMPTS: 3 # the consumers' retry-failed max-attempts
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}/attempts/${{ github.run_attempt }}
         run: |
           case "$METHOD" in squash|merge|rebase) ;; *) echo "::error::merge-method must be squash, merge or rebase"; exit 1 ;; esac
@@ -347,7 +347,7 @@ jobs:
           url: ${{ vars.BROKER_URL }}
           grant: bump-tracker
           targets: '["dev-repos"]'
-          fallback-token: ''
+          fallback-token: ""
       - name: Require the broker's token
         env:
           SOURCE: ${{ steps.broker.outputs.source }}

@@ -35,19 +35,19 @@ on:
       broker-url:
         description: The broker's token address. Empty renders nothing.
         type: string
-        default: ''
+        default: ""
       layout:
         description: Layout engine for every diagram (dagre, elk or tala). Empty uses each diagram's own vars.
         type: string
-        default: ''
+        default: ""
       pad:
         description: Padding in pixels for every diagram. Empty uses each diagram's own vars.
         type: string
-        default: ''
+        default: ""
       runs-on:
         description: Runner label. Empty means the caller's vars.RUNNER, else ubuntu-26.04.
         type: string
-        default: ''
+        default: ""
 
 permissions: {}
 

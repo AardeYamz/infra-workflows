@@ -714,7 +714,7 @@ class GateTest(StepTest):
     """ci.yml's gate fails when an enabled gitleaks scan did not succeed."""
 
     workflow = "ci.yml"
-    JOBS = ("DIAGRAMS", "ACTIONLINT", "ZIZMOR", "GITLEAKS", "OSV_SCANNER", "SAST", "CODEQL", "DEPENDENCY_REVIEW", "BRANCH_LIMIT",
+    JOBS = ("DIAGRAMS", "PRETTIER", "ACTIONLINT", "ZIZMOR", "GITLEAKS", "OSV_SCANNER", "SAST", "CODEQL", "DEPENDENCY_REVIEW", "BRANCH_LIMIT",
             "TEST", "TESTS")
 
     def gate(self, gitleaks_enabled, gitleaks_result):
@@ -822,7 +822,7 @@ class OptInJobsTest(unittest.TestCase):
 
     def test_the_gate_waits_for_branch_limit_and_not_for_sync_prs(self):
         gate = self.jobs["gate"]
-        needs = re.search(r"(?m)^    needs: \[(.*)\]$", gate).group(1).split(", ")
+        needs = re.findall(r"[\w-]+", re.search(r"(?m)^    needs:\s*\[([^\]]*)\]", gate).group(1))
         self.assertIn("branch-limit", needs)
         self.assertNotIn("sync-prs", needs)
 
@@ -863,7 +863,7 @@ class ScanJobTest(unittest.TestCase):
             env = "RESULT_" + name.upper().replace("-", "_")
             self.assertIn(f"{env}: ${{{{ needs.scan.outputs.{name} || needs.scan.result }}}}", gate)
         self.assertIn("RESULT_SCAN: ${{ needs.scan.result }}", gate)
-        needs = re.search(r"(?m)^    needs: \[(.*)\]$", gate).group(1).split(", ")
+        needs = re.findall(r"[\w-]+", re.search(r"(?m)^    needs:\s*\[([^\]]*)\]", gate).group(1))
         self.assertIn("scan", needs)
 
 

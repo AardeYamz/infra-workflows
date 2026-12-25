@@ -6,13 +6,13 @@ description: >-
 inputs:
   url:
     description: The broker's token address (https). Empty uses fallback-token without asking.
-    default: ''
+    default: ""
   grant:
     description: The grant to ask for. The broker decides what it allows.
     required: true
   targets:
     description: For a cross-repo grant, a JSON array of repo names. Empty for the caller's own repo.
-    default: ''
+    default: ""
   audience:
     description: Audience of the identity token, as the broker expects it.
     default: infra-token-broker

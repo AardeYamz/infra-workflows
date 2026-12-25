@@ -73,10 +73,10 @@ name: CI
 # Gate: the last job, `ci / gate`, waits for every other job and fails unless every required one succeeded, so a repo can
 # require the single check `ci / gate` and never merge with a job unfinished, failed, cancelled or silently skipped.
 # By default every job the caller turned on is required. Narrow it per repo with `required`, a space-separated list of job
-# names (diagrams actionlint zizmor gitleaks osv-scanner sast codeql dependency-review branch-limit test tests), e.g.
+# names (diagrams prettier actionlint zizmor gitleaks osv-scanner sast codeql dependency-review branch-limit test tests), e.g.
 # `required: diagrams actionlint test`. A required job must succeed; the only skips that count as passed are `test` and
 # `tests` on a docs-only PR, lint and tests on a pins-only merge, `dependency-review` outside a PR, and `branch-limit`
-# outside a PR. `diagrams`, `actionlint` and `zizmor` all stand for the `lint` job; `gitleaks`, `osv-scanner` and `sast` are
+# outside a PR. `diagrams`, `prettier`, `actionlint` and `zizmor` all stand for the `lint` job; `gitleaks`, `osv-scanner` and `sast` are
 # steps of the `scan` job, each with its own result, and a failure of `scan` itself (its checkout) always fails the gate.
 #
 # Secrets: `gitleaks` scans the commits a run adds (a PR's commits; a push's new commits; the whole history on a manual or
@@ -112,6 +112,12 @@ on:
         description: Lint D2 diagrams too.
         type: boolean
         default: false
+      prettier:
+        description: >-
+          Check formatting with Prettier (the version pinned in prettier/). The repo's own Prettier config and
+          .prettierignore apply; without a config, Prettier's defaults.
+        type: boolean
+        default: false
       workflow-lint:
         description: Lint workflow files with actionlint, and check that each workflow_run name matches a workflow.
         type: boolean
@@ -131,7 +137,7 @@ on:
           Scan the new commits for secrets with gitleaks and fail on a finding: true (every repo), auto (public repos only) or
           false.
         type: string
-        default: 'true'
+        default: "true"
       osv-scanner:
         description: >-
           Check dependencies against osv.dev: fail a pull request that adds a vulnerability, report the rest.
@@ -162,11 +168,11 @@ on:
       d2-layout:
         description: Layout engine for d2-check (dagre, elk or tala). Empty uses each diagram's own vars.
         type: string
-        default: ''
+        default: ""
       d2-pad:
         description: Padding in pixels for d2-check. Empty uses each diagram's own vars.
         type: string
-        default: ''
+        default: ""
       dependency-review:
         description: Review dependency changes on pull requests.
         type: boolean
@@ -178,47 +184,47 @@ on:
       test:
         description: Test command, run in the repo root. Empty skips the test job.
         type: string
-        default: ''
+        default: ""
       tests:
         description: >-
           JSON list of parallel test jobs: [{"name": "...", "run": "...", "install": "...", "node-version": "...",
           "python-version": "...", "node-cache": "...", "python-cache": "...", "cache-dependency-path": "...",
           "timeout-minutes": 15}]. Only name and run are required.
         type: string
-        default: ''
+        default: ""
       install:
         description: Install command run before the test. Empty for none.
         type: string
-        default: ''
+        default: ""
       node-version:
         description: Node version for the test job. Empty skips Node.
         type: string
-        default: ''
+        default: ""
       python-version:
         description: Python version for the test job. Empty skips Python.
         type: string
-        default: ''
+        default: ""
       node-cache:
         description: >-
           Package manager whose downloads setup-node caches (npm, yarn or pnpm). Empty for none. Needs a lockfile: set
           cache-dependency-path when it is not in the repo root.
         type: string
-        default: ''
+        default: ""
       python-cache:
         description: >-
           Package manager whose downloads setup-python caches (pip, pipenv or poetry). Empty for none. Needs a requirements
           or lock file: set cache-dependency-path when it is not found by default.
         type: string
-        default: ''
+        default: ""
       cache-dependency-path:
         description: Lockfile or requirements paths (newline-separated, globs allowed) that key node-cache and python-cache.
         type: string
-        default: ''
+        default: ""
       docs-only-paths:
         description: >-
           Space-separated git pathspecs that do not need the tests. A pull request that changes only these skips the test job.
         type: string
-        default: ':(glob)**/*.md :(glob)docs/** LICENSE .gitignore'
+        default: ":(glob)**/*.md :(glob)docs/** LICENSE .gitignore"
       branch-limit:
         description: >-
           Fail a pull request while the repo has more branches than max-branches (branch-limit.yml). Needs
@@ -243,17 +249,17 @@ on:
       broker-url:
         description: Token broker address for sync-prs. Empty does nothing.
         type: string
-        default: ''
+        default: ""
       ci-owned-paths:
         description: Space-separated paths or pathspec globs only CI writes (sync-prs); main's copy wins in a merge.
         type: string
-        default: ''
+        default: ""
       required:
         description: >-
-          Space-separated jobs that must succeed for `ci / gate` to pass (diagrams actionlint zizmor gitleaks osv-scanner
+          Space-separated jobs that must succeed for `ci / gate` to pass (diagrams prettier actionlint zizmor gitleaks osv-scanner
           sast codeql dependency-review branch-limit test tests). Empty means every job the caller turned on.
         type: string
-        default: ''
+        default: ""
       harden-runner:
         description: >-
           Public repos only (ignored elsewhere): record the outbound connections of the jobs that install and run code,
@@ -267,7 +273,7 @@ on:
       runs-on:
         description: Runner label. Empty means the caller's vars.RUNNER, else ubuntu-26.04.
         type: string
-        default: ''
+        default: ""
 
 permissions:
   contents: read
@@ -284,8 +290,8 @@ jobs:
     runs-on: ${{ inputs.runs-on || vars.RUNNER || 'ubuntu-26.04' }}
     timeout-minutes: 10
     permissions:
-      contents: read       # compares the two ends of the push
-      pull-requests: read  # which PR a commit came from
+      contents: read # compares the two ends of the push
+      pull-requests: read # which PR a commit came from
     steps:
       - name: Every commit in this push came from a merged PR
         shell: bash
@@ -312,7 +318,7 @@ jobs:
   # does not stop the next. diagram-lint.yml, actionlint.yml and zizmor.yml do the same for callers that want one of them.
   lint:
     # No `needs:`: waiting for `changes` delayed every pull request. On a tested pins-only merge the job skips its steps.
-    if: inputs.diagrams || inputs.workflow-lint || inputs.zizmor || inputs.d2-check
+    if: inputs.diagrams || inputs.workflow-lint || inputs.zizmor || inputs.d2-check || inputs.prettier
     runs-on: ${{ inputs.runs-on || vars.RUNNER || 'ubuntu-26.04' }}
     timeout-minutes: 15
     permissions:
@@ -334,7 +340,7 @@ jobs:
         if: inputs.diagrams && steps.pins.outputs.pin_only != 'true'
         uses: $/diagram-changes
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: steps.pins.outputs.pin_only != 'true' && (inputs.workflow-lint || inputs.zizmor || inputs.d2-check || steps.diagrams.outputs.lint == 'true')
+        if: steps.pins.outputs.pin_only != 'true' && (inputs.workflow-lint || inputs.zizmor || inputs.d2-check || inputs.prettier || steps.diagrams.outputs.lint == 'true')
         with:
           persist-credentials: false
 
@@ -354,6 +360,9 @@ jobs:
         if: ${{ !cancelled() && steps.pins.outputs.pin_only != 'true' && inputs.workflow-lint }}
         uses: $/workflow-run-names
 
+      - name: Prettier
+        if: ${{ !cancelled() && steps.pins.outputs.pin_only != 'true' && inputs.prettier }}
+        uses: $/prettier
       - name: Mermaid diagrams
         if: ${{ !cancelled() && steps.pins.outputs.pin_only != 'true' && steps.diagrams.outputs.lint == 'true' }}
         uses: $/mermaid-lint
@@ -799,33 +808,16 @@ jobs:
           persist-credentials: false
 
       - &tests-2
-        if: matrix.node-version || inputs.node-version != ''
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        name: Test
+        uses: $/test-run
         with:
           node-version: ${{ matrix.node-version || inputs.node-version }}
-          cache: ${{ matrix.node-cache || inputs.node-cache }}
-          cache-dependency-path: ${{ matrix.cache-dependency-path || inputs.cache-dependency-path }}
-
-      - &tests-3
-        if: matrix.python-version || inputs.python-version != ''
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
+          node-cache: ${{ matrix.node-cache || inputs.node-cache }}
           python-version: ${{ matrix.python-version || inputs.python-version }}
-          cache: ${{ matrix.python-cache || inputs.python-cache }}
+          python-cache: ${{ matrix.python-cache || inputs.python-cache }}
           cache-dependency-path: ${{ matrix.cache-dependency-path || inputs.cache-dependency-path }}
-
-      - &tests-4
-        name: Install
-        if: matrix.install || inputs.install != ''
-        env:
-          INSTALL: ${{ matrix.install || inputs.install }}
-        run: eval "$INSTALL"
-
-      - &tests-5
-        name: Test
-        env:
-          TEST: ${{ matrix.run }}
-        run: eval "$TEST"
+          install: ${{ matrix.install || inputs.install }}
+          command: ${{ matrix.run }}
 
   # The same steps behind harden-runner. A job of its own: an action's pre-step runs even when the step's `if` is false.
   tests-hardened:
@@ -847,9 +839,6 @@ jobs:
           egress-policy: audit
       - *tests-1
       - *tests-2
-      - *tests-3
-      - *tests-4
-      - *tests-5
 
   test:
     needs: changes
@@ -865,33 +854,16 @@ jobs:
           persist-credentials: false
 
       - &test-2
-        if: inputs.node-version != ''
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        name: Test
+        uses: $/test-run
         with:
           node-version: ${{ inputs.node-version }}
-          cache: ${{ inputs.node-cache }}
-          cache-dependency-path: ${{ inputs.cache-dependency-path }}
-
-      - &test-3
-        if: inputs.python-version != ''
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
+          node-cache: ${{ inputs.node-cache }}
           python-version: ${{ inputs.python-version }}
-          cache: ${{ inputs.python-cache }}
+          python-cache: ${{ inputs.python-cache }}
           cache-dependency-path: ${{ inputs.cache-dependency-path }}
-
-      - &test-4
-        name: Install
-        if: inputs.install != ''
-        env:
-          INSTALL: ${{ inputs.install }}
-        run: eval "$INSTALL"
-
-      - &test-5
-        name: Test
-        env:
-          TEST: ${{ inputs.test }}
-        run: eval "$TEST"
+          install: ${{ inputs.install }}
+          command: ${{ inputs.test }}
 
   # The same steps behind harden-runner. A job of its own: an action's pre-step runs even when the step's `if` is false.
   test-hardened:
@@ -908,15 +880,24 @@ jobs:
           egress-policy: audit
       - *test-1
       - *test-2
-      - *test-3
-      - *test-4
-      - *test-5
 
   # The one check to require. Runs even when a job fails or is cancelled (always()), and only passes when every required
   # job succeeded, so an unfinished or failed job can never be merged past.
   gate:
     if: always()
-    needs: [lint, scan, codeql, dependency-review, branch-limit, changes, test, test-hardened, tests, tests-hardened]
+    needs:
+      [
+        lint,
+        scan,
+        codeql,
+        dependency-review,
+        branch-limit,
+        changes,
+        test,
+        test-hardened,
+        tests,
+        tests-hardened,
+      ]
     runs-on: ${{ inputs.runs-on || vars.RUNNER || 'ubuntu-26.04' }}
     timeout-minutes: 5
     permissions:
@@ -928,6 +909,7 @@ jobs:
       EVENT: ${{ github.event_name }}
       CODE: ${{ needs.changes.outputs.code }}
       ENABLED_DIAGRAMS: ${{ inputs.diagrams }}
+      ENABLED_PRETTIER: ${{ inputs.prettier }}
       ENABLED_ACTIONLINT: ${{ inputs.workflow-lint }}
       ENABLED_ZIZMOR: ${{ inputs.zizmor }}
       ENABLED_OSV_SCANNER: ${{ inputs.osv-scanner }}
@@ -939,6 +921,7 @@ jobs:
       ENABLED_TEST: ${{ inputs.test != '' }}
       ENABLED_TESTS: ${{ inputs.tests != '' }}
       RESULT_DIAGRAMS: ${{ needs.lint.result }}
+      RESULT_PRETTIER: ${{ needs.lint.result }}
       RESULT_ACTIONLINT: ${{ needs.lint.result }}
       RESULT_ZIZMOR: ${{ needs.lint.result }}
       # The scanners are steps of `scan`: each one's own result, else the job's (skipped, cancelled, or failed early).
@@ -968,11 +951,11 @@ jobs:
             fi
           fi
           # A job that failed or was cancelled always fails the gate, required or not.
-          for j in DIAGRAMS ACTIONLINT ZIZMOR GITLEAKS OSV_SCANNER SAST SCAN CODEQL DEPENDENCY_REVIEW BRANCH_LIMIT CHANGES TEST TESTS; do
+          for j in DIAGRAMS PRETTIER ACTIONLINT ZIZMOR GITLEAKS OSV_SCANNER SAST SCAN CODEQL DEPENDENCY_REVIEW BRANCH_LIMIT CHANGES TEST TESTS; do
             r=$(val "RESULT_$j")
             case "$r" in failure|cancelled) echo "::error::$j: $r"; fail=1 ;; esac
           done
-          for j in diagrams actionlint zizmor gitleaks osv-scanner sast codeql dependency-review branch-limit test tests; do
+          for j in diagrams prettier actionlint zizmor gitleaks osv-scanner sast codeql dependency-review branch-limit test tests; do
             up=$(printf '%s' "$j" | tr 'a-z-' 'A-Z_')
             enabled=$(val "ENABLED_$up")
             result=$(val "RESULT_$up")

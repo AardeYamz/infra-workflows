@@ -17,7 +17,7 @@ on:
       runs-on:
         description: Runner label. Empty means the caller's vars.RUNNER, else ubuntu-26.04.
         type: string
-        default: ''
+        default: ""
       tofu-version:
         description: OpenTofu version.
         type: string
@@ -25,7 +25,7 @@ on:
       state-directory:
         description: Folder on the runner that holds the state (a local backend). Set, the job stops unless it is mounted.
         type: string
-        default: ''
+        default: ""
     secrets:
       tf-api-token:
         description: HCP Terraform token that can plan the workspace.
@@ -53,7 +53,7 @@ jobs:
       run:
         shell: bash
     env:
-      TF_IN_AUTOMATION: 'true'
+      TF_IN_AUTOMATION: "true"
     steps:
       - uses: $/tofu-env
         with:

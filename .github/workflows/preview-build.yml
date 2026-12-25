@@ -58,15 +58,15 @@ on:
       install:
         description: Install command run before the build, e.g. `npm ci`. Empty for none.
         type: string
-        default: ''
+        default: ""
       node-version:
         description: Node version to set up. Empty skips Node.
         type: string
-        default: ''
+        default: ""
       python-version:
         description: Python version to set up. Empty skips Python.
         type: string
-        default: ''
+        default: ""
       retention-days:
         description: >-
           Days a PR's build is kept. A longer time means fewer rebuilds and more artifact storage, which counts against one
@@ -86,7 +86,7 @@ on:
       runs-on:
         description: Runner label. Empty means the caller's vars.RUNNER, else ubuntu-26.04.
         type: string
-        default: ''
+        default: ""
     outputs:
       ready:
         description: "`true` when the deploy may start: the PRs were listed (a failed build still deploys the rest). The caller adds `!cancelled()`."
@@ -101,7 +101,7 @@ jobs:
     timeout-minutes: 10
     permissions:
       pull-requests: read
-      actions: read   # looks up earlier builds and runs
+      actions: read # looks up earlier builds and runs
     outputs:
       build: ${{ steps.list.outputs.build }}
     steps:
@@ -144,11 +144,11 @@ jobs:
   build:
     needs: list
     if: needs.list.outputs.build != '[]' && !(inputs.harden-runner && github.event.repository.visibility == 'public')
-    name: build (${{ matrix.pr.n }}, ${{ matrix.pr.sha }})   # preview-deploy.yml finds a failed build by this name
+    name: build (${{ matrix.pr.n }}, ${{ matrix.pr.sha }}) # preview-deploy.yml finds a failed build by this name
     runs-on: ${{ inputs.runs-on || vars.RUNNER || 'ubuntu-26.04' }}
     timeout-minutes: ${{ inputs.timeout-minutes }}
     strategy:
-      fail-fast: false   # one PR that does not build must not take the others down
+      fail-fast: false # one PR that does not build must not take the others down
       matrix:
         pr: ${{ fromJSON(needs.list.outputs.build) }}
     steps:
@@ -159,27 +159,15 @@ jobs:
           persist-credentials: false
 
       - &build-2
-        if: inputs.node-version != ''
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        name: Set up and install
+        uses: $/test-run
         with:
           node-version: ${{ inputs.node-version }}
-          package-manager-cache: false   # PR code runs in this job: no dependency cache to poison
+          package-manager-cache: false # PR code runs in this job: no dependency cache to poison
+          python-version: ${{ inputs.python-version }}
+          install: ${{ inputs.install }}
 
       - &build-3
-        if: inputs.python-version != ''
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: ${{ inputs.python-version }}
-          cache: ''
-
-      - &build-4
-        name: Install
-        if: inputs.install != ''
-        env:
-          INSTALL: ${{ inputs.install }}
-        run: eval "$INSTALL"
-
-      - &build-5
         name: Build
         env:
           BUILD: ${{ inputs.build }}
@@ -188,7 +176,7 @@ jobs:
 
       # Named by PR and commit so later runs and preview-deploy.yml can find and reuse it. A PR that sits longer than the
       # retention is rebuilt by the next run.
-      - &build-6
+      - &build-4
         name: Upload the build
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -201,11 +189,11 @@ jobs:
   build-hardened:
     needs: list
     if: needs.list.outputs.build != '[]' && inputs.harden-runner && github.event.repository.visibility == 'public'
-    name: build (${{ matrix.pr.n }}, ${{ matrix.pr.sha }})   # preview-deploy.yml finds a failed build by this name
+    name: build (${{ matrix.pr.n }}, ${{ matrix.pr.sha }}) # preview-deploy.yml finds a failed build by this name
     runs-on: ${{ inputs.runs-on || vars.RUNNER || 'ubuntu-26.04' }}
     timeout-minutes: ${{ inputs.timeout-minutes }}
     strategy:
-      fail-fast: false   # one PR that does not build must not take the others down
+      fail-fast: false # one PR that does not build must not take the others down
       matrix:
         pr: ${{ fromJSON(needs.list.outputs.build) }}
     steps:
@@ -217,8 +205,6 @@ jobs:
       - *build-2
       - *build-3
       - *build-4
-      - *build-5
-      - *build-6
 
   # Starts the deploy once this run's builds are done, including when some failed (those PRs get a "no preview" note) and
   # when nothing needed building (a closed PR drops out). Runs no PR code. Fork runs have a read-only token and cannot
@@ -229,8 +215,8 @@ jobs:
     runs-on: ${{ inputs.runs-on || vars.RUNNER || 'ubuntu-26.04' }}
     timeout-minutes: 5
     permissions:
-      contents: read   # checks that the deploy workflow is on the default branch
-      actions: write   # dispatches it
+      contents: read # checks that the deploy workflow is on the default branch
+      actions: write # dispatches it
     steps:
       - name: Dispatch the deploy on the default branch
         env:

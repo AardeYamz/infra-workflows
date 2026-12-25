@@ -37,7 +37,7 @@ on:
       broker-targets:
         description: JSON array of the repos whose Actions variables the root manages. Set, the fallback's GitHub provider gets an App token from vars.BROKER_URL.
         type: string
-        default: ''
+        default: ""
       paths:
         description: Space-separated paths Terraform reads. A change to any of them gets a release.
         type: string

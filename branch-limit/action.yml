@@ -6,19 +6,19 @@ description: >-
 inputs:
   max-branches:
     description: Most branches the repo may have, the default branch included and the PR's own branch not counted.
-    default: '40'
+    default: "40"
   pr-number:
     description: The PR to comment on. Empty comments nowhere.
-    default: ''
+    default: ""
   token:
     description: Reads branches and PRs; with comment, writes PR comments.
     required: true
   comment:
     description: "'true' to comment on the PR."
-    default: 'true'
+    default: "true"
   fail:
     description: "'true' to fail when over the limit."
-    default: 'true'
+    default: "true"
 
 runs:
   using: composite

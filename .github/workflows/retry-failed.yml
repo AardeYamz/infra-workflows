@@ -71,7 +71,7 @@ jobs:
       && github.event.workflow_run.run_attempt < inputs.max-attempts
       && github.event.workflow_run.head_repository.full_name == github.repository
     runs-on: ${{ inputs.runs-on || 'ubuntu-26.04' }}
-    timeout-minutes: 40   # covers the longest allowed wait (30 minutes) plus the re-run call
+    timeout-minutes: 40 # covers the longest allowed wait (30 minutes) plus the re-run call
     permissions:
       actions: write
     outputs:

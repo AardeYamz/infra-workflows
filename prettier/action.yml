@@ -1,0 +1,36 @@
+name: Check formatting with Prettier
+description: Fails when a file Prettier knows is not formatted. The repo's own config and .prettierignore apply. Run actions/checkout first.
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      with:
+        node-version: lts/*
+
+    - name: Install Prettier
+      shell: bash
+      # The self-hosted runner image (infra-sites runner/Dockerfile) holds this action's node_modules, installed the same
+      # way from main. It is used only when its package.json and lockfile are byte for byte this action's, so the versions
+      # are exactly the lockfile's; otherwise (GitHub-hosted runners, or a lockfile the image does not have yet) npm ci.
+      # --ignore-scripts: a compromised dependency must not run its install scripts in every caller's CI.
+      env:
+        BAKED: /opt/lint-deps/prettier
+      run: |
+        if [ -d "$BAKED/node_modules" ] && [ ! -e "$GITHUB_ACTION_PATH/node_modules" ] &&
+          cmp -s "$BAKED/package.json" "$GITHUB_ACTION_PATH/package.json" &&
+          cmp -s "$BAKED/package-lock.json" "$GITHUB_ACTION_PATH/package-lock.json"; then
+          ln -s "$BAKED/node_modules" "$GITHUB_ACTION_PATH/node_modules"
+          echo "Using the runner image's node_modules (same package.json and lockfile)."
+        else
+          npm ci --ignore-scripts --no-audit --no-fund --prefix "$GITHUB_ACTION_PATH"
+        fi
+
+    # Run in the caller's workspace: Prettier reads its config, .prettierignore and .gitignore from there.
+    - name: Check formatting
+      shell: bash
+      run: |
+        if ! node "$GITHUB_ACTION_PATH/node_modules/prettier/bin/prettier.cjs" --check .; then
+          echo "::error::Unformatted files (listed above). Fix with: npx prettier@$(node -p "require('$GITHUB_ACTION_PATH/package.json').dependencies.prettier") --write ."
+          exit 1
+        fi

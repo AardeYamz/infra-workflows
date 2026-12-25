@@ -15,7 +15,7 @@ name: Sync clock
 # wait timer (Settings > Environments > hourly).
 on:
   schedule:
-    - cron: '23 * * * *'
+    - cron: "23 * * * *"
   workflow_dispatch:
 
 concurrency:
@@ -30,7 +30,7 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     permissions:
-      id-token: write   # proves to the broker which repo and workflow this is
+      id-token: write # proves to the broker which repo and workflow this is
     steps:
       - id: broker
         uses: $/broker-token
@@ -38,7 +38,7 @@ jobs:
           url: ${{ vars.BROKER_URL }}
           grant: sync-clock
           targets: '["infra-sites"]'
-          fallback-token: ''
+          fallback-token: ""
 
       - name: Require the broker's token
         env:
@@ -60,7 +60,7 @@ jobs:
           fi
           gh workflow run bulk-repos.yml -R "$OWNER/infra-sites" --ref main -f task=sync-prs -f apply=true -f repos=all
       - name: Start the retry of lost runs
-        if: ${{ !cancelled() && steps.broker.outputs.source == 'broker' }}   # also when the sync could not start
+        if: ${{ !cancelled() && steps.broker.outputs.source == 'broker' }} # also when the sync could not start
         env:
           GH_TOKEN: ${{ steps.broker.outputs.token }}
           OWNER: ${{ github.repository_owner }}
@@ -72,9 +72,9 @@ jobs:
     if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-26.04
     timeout-minutes: 5
-    environment: hourly   # its wait timer is the hour
+    environment: hourly # its wait timer is the hour
     permissions:
-      actions: write   # starts the next run
+      actions: write # starts the next run
     steps:
       - name: Start the next run
         env:

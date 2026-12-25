@@ -10,16 +10,16 @@ inputs:
     required: true
   manifest:
     description: The Cargo.toml that holds the version. Empty means Cargo.toml.
-    default: ''
+    default: ""
   lock:
     description: Its Cargo.lock, if committed. Empty means Cargo.lock.
-    default: ''
+    default: ""
   code-paths:
     description: Extended regex of the files whose change needs a bump (empty means ^src/). Dependabot PRs and dependency changes always do.
-    default: ''
+    default: ""
   token:
     description: For bump and tag, the token that pushes. A bump needs an App token, so the push starts the PR's checks.
-    default: ''
+    default: ""
 
 runs:
   using: composite
