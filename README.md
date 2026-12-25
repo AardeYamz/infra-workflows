@@ -48,6 +48,7 @@ The whole pipeline a consumer's change goes through, step by step with what each
   zizmor.yml        zizmor settings for this repo
 mermaid-lint/       composite action: action.yml + lint.mjs, fixtures in test/
 d2-lint/            same, for D2
+prettier/           composite action: `prettier --check` with the version pinned here (ci.yml `prettier`)
 iac-cli/            composite action: Terraform and OpenTofu, from the runner image or downloaded (terraform-*.yml)
 tofu-env/           composite action: state encryption, mount and token checks, identity token (terraform-*.yml)
 actionlint/         composite action: actionlint and shellcheck, pinned by SHA-256 (ci.yml, actionlint.yml)
@@ -82,7 +83,7 @@ Every one also takes `runs-on` (default: the caller's `vars.RUNNER`, else `ubunt
 
 | Workflow | Inputs | Caller grants | What it does |
 |---|---|---|---|
-| [`ci.yml`](.github/workflows/ci.yml) | `require-pr` (`true`; private repos only), `diagrams`, `d2`, `d2-check`, `d2-layout`, `d2-pad`, `workflow-lint`, `zizmor`, `zizmor-advanced-security` (`true`; public repos only upload), `gitleaks` (`true`; `auto`: public repos only; `false`), `osv-scanner` (`true`), `sast` (`true`), `sast-languages`, `codeql`, `codeql-languages` (`javascript-typescript,actions`), `dependency-review`, `dependency-review-severity` (`moderate`), `test`, `install`, `node-version`, `python-version`, `node-cache`, `python-cache`, `cache-dependency-path` (opt-in dependency caching), `docs-only-paths`, `branch-limit` (`false`; needs `pull-requests: write`), `max-branches` (`40`), `require-private` (`false`), `sync-prs` (`false`; needs `id-token: write`), `broker-url`, `ci-owned-paths`, `required`, `tests`, `harden-runner` (`false`; public repos only), `timeout-minutes` (`15`; test job) | `contents: read`, `pull-requests: write`, `security-events: write`, `actions: read`, `id-token: write`, even with those checks off (GitHub checks at run start) | One entry point for CI: runs every check the caller turns on in one run, ending in `ci / gate`. See [ci.yml](#ciyml) |
+| [`ci.yml`](.github/workflows/ci.yml) | `require-pr` (`true`; private repos only), `diagrams`, `d2`, `d2-check`, `d2-layout`, `d2-pad`, `prettier` (`false`), `workflow-lint`, `zizmor`, `zizmor-advanced-security` (`true`; public repos only upload), `gitleaks` (`true`; `auto`: public repos only; `false`), `osv-scanner` (`true`), `sast` (`true`), `sast-languages`, `codeql`, `codeql-languages` (`javascript-typescript,actions`), `dependency-review`, `dependency-review-severity` (`moderate`), `test`, `install`, `node-version`, `python-version`, `node-cache`, `python-cache`, `cache-dependency-path` (opt-in dependency caching), `docs-only-paths`, `branch-limit` (`false`; needs `pull-requests: write`), `max-branches` (`40`), `require-private` (`false`), `sync-prs` (`false`; needs `id-token: write`), `broker-url`, `ci-owned-paths`, `required`, `tests`, `harden-runner` (`false`; public repos only), `timeout-minutes` (`15`; test job) | `contents: read`, `pull-requests: write`, `security-events: write`, `actions: read`, `id-token: write`, even with those checks off (GitHub checks at run start) | One entry point for CI: runs every check the caller turns on in one run, ending in `ci / gate`. See [ci.yml](#ciyml) |
 | [`diagram-lint.yml`](.github/workflows/diagram-lint.yml) | `mermaid` (`true`), `d2` (`false`), `changed-only` (`true`) | `contents: read` | Runs `mermaid-lint` and/or `d2-lint`. On a PR or push that changes no `*.md` or `*.d2` file, the job passes without linting |
 | [`zizmor.yml`](.github/workflows/zizmor.yml) | `advanced-security` (`true`) | `contents: read`, `security-events: write`, `actions: read` | Lints workflow files with zizmor and uploads SARIF from public repos; private repos (no code scanning on a personal plan) and `false` get annotations and a failing job instead |
 | [`codeql.yml`](.github/workflows/codeql.yml) | `languages` (`javascript-typescript,actions`) | `contents: read`, `security-events: write`, `actions: read` | CodeQL analysis, one job per language at once, uploaded to code scanning (needs code scanning); check `Analyze (CodeQL)` passes once every language has |
@@ -131,7 +132,7 @@ jobs:
 
 One entry point for CI. The caller turns checks on with inputs; [docs/pipeline.md](docs/pipeline.md) says what each one guards against.
 
-- **Lint** (`ci / lint`): the diagram and workflow linters, as steps of one job. `d2-check` also fails on a stale `.svg`.
+- **Lint** (`ci / lint`): the diagram and workflow linters, as steps of one job. `d2-check` also fails on a stale `.svg`; `prettier` fails on unformatted files (the repo's `.prettierrc` and `.prettierignore` apply).
 - **Scans** (`ci / scan`): each PR fails only on what it adds, except gitleaks, which fails on any finding.
   - gitleaks reads the run's new commits (pinned, checksum-checked binary; values redacted; the repo's `.gitleaks.toml` and `.gitleaksignore` apply).
   - osv-scanner checks dependencies in every ecosystem osv.dev knows; known vulnerabilities are reported.
@@ -185,6 +186,7 @@ Besides actions (pinned by SHA in each `uses:`). Change the version in the file 
 | ZAP (image digest) | `d0fa70b1d435` | [`zap-baseline.yml`](.github/workflows/zap-baseline.yml) |
 | d2 | `0.11.0` | [`d2-install`](d2-install/action.yml) |
 | `@terrastruct/d2` | `^0.3.0` | [`d2-lint`](d2-lint/package.json) |
+| Prettier | `3.10.3` | [`prettier`](prettier/package.json) |
 | mermaid | `^12.4.1` | [`mermaid-lint`](mermaid-lint/package.json) |
 | jsdom | `^31.3.0` | [`mermaid-lint`](mermaid-lint/package.json) |
 | Wrangler | `4.169.1` | [`deploy-cloudflare`](deploy-cloudflare/action.yml) |
