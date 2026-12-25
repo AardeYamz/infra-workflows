@@ -10,6 +10,7 @@ updates:
         "/prettier",
         "/deploy-cloudflare",
         "/iac-cli",
+        "/test-run",
       ]
     schedule:
       interval: weekly

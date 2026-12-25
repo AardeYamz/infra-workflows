@@ -190,29 +190,14 @@ jobs:
           ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false
 
-      - if: inputs.node-version != ''
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      - name: Build the default branch
+        uses: $/test-run
         with:
           node-version: ${{ inputs.node-version }}
           package-manager-cache: false # the default branch's cache scope; nothing here may restore one
-
-      - if: inputs.python-version != ''
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
           python-version: ${{ inputs.python-version }}
-          cache: ""
-
-      - name: Install
-        if: inputs.main-build != '' && inputs.install != ''
-        env:
-          INSTALL: ${{ inputs.install }}
-        run: eval "$INSTALL"
-
-      - name: Build the default branch
-        if: inputs.main-build != ''
-        env:
-          BUILD: ${{ inputs.main-build }}
-        run: eval "$BUILD"
+          install: ${{ inputs.main-build != '' && inputs.install || '' }}
+          command: ${{ inputs.main-build }}
 
       - name: Check the output
         env:
@@ -275,17 +260,12 @@ jobs:
           persist-credentials: false
           fetch-depth: ${{ inputs.pr-data-paths == '' && 1 || 0 }} # data-only previews read each PR's head
 
-      - if: inputs.node-version != ''
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      - name: Set up Node and Python
+        uses: $/test-run
         with:
           node-version: ${{ inputs.node-version }}
           package-manager-cache: false # the default branch's cache scope; nothing here may restore one
-
-      - if: inputs.python-version != ''
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
           python-version: ${{ inputs.python-version }}
-          cache: ""
 
       # Data-only previews: the default branch's packages, once; every build links them in. No token in the environment.
       - name: Install the default branch's packages
