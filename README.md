@@ -188,7 +188,7 @@ Besides actions (pinned by SHA in each `uses:`). Change the version in the file 
 | d2                  | `0.11.0`       | [`d2-install`](d2-install/action.yml)                               |
 | `@terrastruct/d2`   | `^0.3.0`       | [`d2-lint`](d2-lint/package.json)                                   |
 | Prettier            | `3.10.3`       | [`prettier`](prettier/package.json)                                 |
-| mermaid             | `^12.4.1`      | [`mermaid-lint`](mermaid-lint/package.json)                         |
+| mermaid             | `^13.0.0`       | [`mermaid-lint`](mermaid-lint/package.json)                         |
 | jsdom               | `^31.3.0`      | [`mermaid-lint`](mermaid-lint/package.json)                         |
 | Wrangler            | `4.169.1`      | [`deploy-cloudflare`](deploy-cloudflare/action.yml)                 |
 | Vercel CLI          | `68.0.0`       | [`deploy-vercel`](deploy-vercel/action.yml)                         |
