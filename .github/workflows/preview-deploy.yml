@@ -154,6 +154,12 @@ on:
         description: Title of the index-path page.
         type: string
         default: PR previews
+      index-main-url:
+        description: >-
+          URL the index-path page's title links to, such as the main live site. An http(s) URL or a path starting
+          with /. Empty: plain title.
+        type: string
+        default: ""
       stage-command:
         description: Command run after staging and before deploying (index page, headers). Gets the staged PR numbers in `site/.previews` (`<n> <sha7>` per line); delete nothing outside `site/`.
         type: string
@@ -464,6 +470,7 @@ jobs:
           path: ${{ inputs.index-path }}
           pr-path: ${{ inputs.index-pr-path || inputs.pr-path }}
           title: ${{ inputs.index-title }}
+          main-url: ${{ inputs.index-main-url }}
 
       - name: Stage extras
         if: inputs.stage-command != ''
