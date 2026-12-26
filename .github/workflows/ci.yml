@@ -257,7 +257,9 @@ on:
       required:
         description: >-
           Space-separated jobs that must succeed for `ci / gate` to pass (diagrams prettier actionlint zizmor gitleaks osv-scanner
-          sast codeql dependency-review branch-limit test tests). Empty means every job the caller turned on.
+          sast codeql dependency-review branch-limit test tests). Empty means every job the caller turned on. A job that failed
+          or was cancelled always fails the gate, listed here or not: the linters share the `lint` job and the scanners share
+          `scan`, so `required` cannot spare a failed actionlint, zizmor or other linter or scanner.
         type: string
         default: ""
       harden-runner:
