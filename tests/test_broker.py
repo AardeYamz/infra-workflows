@@ -107,13 +107,21 @@ class RetryBrokerTest(BrokerTest):
 class RetryCheckTest(BrokerTest):
     """retry-check, the wait-and-decide action that retry-failed.yml and retry-broker.yml share."""
 
-    def check(self, current="1", only_infra="true", **env):
-        return self.run_fake(action_script("retry-check"), GH_TOKEN="own", GH_REPO="o/r", RUN_ID="7", ATTEMPT="1", NAME="CI",
-                             MAX="3", DELAY="0", MAX_DELAY="0", ONLY_INFRA=only_infra, CURRENT=current, **env)
+    def check(self, current=None, only_infra="true", attempt="1", **env):
+        return self.run_fake(action_script("retry-check"), GH_TOKEN="own", GH_REPO="o/r", RUN_ID="7", ATTEMPT=attempt, NAME="CI",
+                             MAX="3", DELAY="0", MAX_DELAY="0", ONLY_INFRA=only_infra, CURRENT=current or attempt, **env)
 
     def test_leaves_a_newer_attempt_alone(self):
         r = self.check(current="2")
         self.assertEqual((r.returncode, r.read["GITHUB_OUTPUT"]), (0, "rerun=false\n"), r.stderr)
+
+    def test_stops_when_the_last_attempt_failed(self):
+        # The check alone enforces max-attempts: only-infra false would otherwise re-run any failure.
+        for attempt, rerun in (("2", "true"), ("3", "false"), ("4", "false")):
+            with self.subTest(attempt=attempt):
+                r = self.check(only_infra="false", attempt=attempt)
+                self.assertEqual((r.returncode, r.read["GITHUB_OUTPUT"]), (0, f"rerun={rerun}\n"), r.stderr)
+        self.assertEqual(self.check(only_infra="false", attempt="3").calls, [], "no API call once the limit is reached")
 
     def test_reruns_every_failure_without_only_infra(self):
         r = self.check(only_infra="false")
