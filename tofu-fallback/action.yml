@@ -57,9 +57,9 @@ runs:
           if [ -n "$scan" ] && [ -d "$scan" ]; then
             roots=$(cd "$scan" && grep -rlE --include='*.tf' '^[[:space:]]*cloud[[:space:]]*[{]' . 2>/dev/null |
               grep -vE '^\./(modules|\.terraform|fallback)(/|$)|/(modules|\.terraform|fallback)/' |
-              xargs -r -n1 dirname | sed 's#^\./##' | sort -u)
+              xargs -r -n1 dirname | sed 's#^\./##' | sort -u) || true
           fi
-          other=$(printf '%s\n' "$roots" | grep -vxF -- "$root" | grep -v '^$' | tr '\n' ' ')
+          other=$(printf '%s\n' "$roots" | grep -vxF -- "$root" | grep -v '^$' | tr '\n' ' ') || true
           if [ -z "$roots" ]; then
             echo "::error::The old shared state $old cannot be moved safely: cannot tell how many Terraform roots this repo has. Move it by hand to $state if it belongs to root $root, then run again."
             exit 1
