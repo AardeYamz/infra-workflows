@@ -74,7 +74,7 @@ pr-sync/            composite action: repos.py sync-prs for the calling repo, wi
 branch-limit/       composite action: counts branches against the limit, comments on the PR, fails (branch-limit*.yml)
 test-run/           composite action: sets up Node and Python, then installs and runs a command (ci.yml, preview-*.yml)
 retry-check/        composite action: waits with backoff and decides whether a failed run was lost with its runner (retry-*.yml)
-scripts/            apply-repo-settings.sh, plus the local DevOps scripts (git/, github/, github-desktop/, shared common/)
+scripts/            apply-repo-settings.sh, plus the local DevOps scripts (act/, git/, github/, github-desktop/, shared common/)
 SECURITY.md
 ```
 
@@ -197,13 +197,14 @@ Besides actions (pinned by SHA in each `uses:`). Change the version in the file 
 
 ## Testing workflows locally
 
-`act -l` over the whole repo stops with `Unknown Property queue`: act does not know `concurrency: queue`, which `release.yml` and some `terraform-*.yml` files need ([nektos/act#6096](https://github.com/nektos/act/pull/6096), still open as of act 0.2.99). Until it does, list and run one file at a time:
+Run act through [`scripts/act/act_local.py`](scripts/act/act_local.py), from any repo or worktree, with act's own arguments:
 
 ```bash
-for f in .github/workflows/*.yml; do grep -q 'queue: max' "$f" || act -l -W "$f"; done
+python ../infra-workflows/scripts/act/act_local.py -l
+python ../infra-workflows/scripts/act/act_local.py pull_request -W .github/workflows/ci.yml -j ci
 ```
 
-act cannot parse the files it skips; `actionlint` covers them.
+act 0.2.99 can't run these workflows by itself: it rejects `uses: $/path` ([nektos/act#6189](https://github.com/nektos/act/issues/6189)) and `concurrency: queue` ([nektos/act#6096](https://github.com/nektos/act/pull/6096)), and it needs a real `.git` folder, which a worktree lacks. The script copies the repo to a temporary clone, exports the commit of this repo that the workflows pin, rewrites both to what act knows and calls act. It changes none of your files. Add `--token` only when a job needs the GitHub API or a private repo: the jobs then get your `gh` login and an image that has `gh`. Jobs that ask the token broker, deploy or comment still can't run locally. Run one at a time: act names its containers after the workflow and job, so two runs of the same workflow remove each other's.
 
 ## Diagram linters
 
@@ -263,5 +264,6 @@ Run by hand on a workstation (moved here from scripts-organize); infra-sites als
 | `scripts/github/repos.py open-prs`                | For every branch on origin that has never had a PR (open, closed or merged), merges `origin/<default>` in as `sync-prs` does, pushes, and opens a draft PR (`--ready` for a ready one). Skips `gh-pages`, `dependabot/` and branches with no common history or nothing the default branch lacks; a branch that conflicts, or whose changes are already on the default branch, is reported and left alone.                                                                                                                                                                             |
 | `scripts/github/repos.py archive`                 | Archives repos on GitHub (read-only, undo with `gh repo unarchive`) picked by `--older-than DAYS` (last commit on the default branch; branches with newer commits are listed), `--match REGEX` and/or `--repo`; at least one is required. `--exclude` protects repos, and one with open issues or PRs is skipped unless `--include-open`. Needs no local checkout.                                                                                                                                                                                                                    |
 | `scripts/github/projects.py archive-closed`       | Archives every Projects board item whose issue is closed (by issue state, not the Status column, so an open issue marked Done stays). Dry run unless `--apply`; `--owner`, `--project 2,5`, `--include-prs` for closed and merged PRs. Needs `gh` with the `project` scope. Archived items are restorable from the board's Archive view.                                                                                                                                                                                                                                              |
+| `scripts/act/act_local.py`                        | Runs act on the current repo or worktree after rewriting what act can't parse yet, in temporary copies; see [Testing workflows locally](#testing-workflows-locally).                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | `scripts/github-desktop/relocate.mjs`             | After moving folders, rewrites the repo paths GitHub Desktop (Windows, Node 22+) stores, `github-desktop --from OLD --to NEW [--clone-dir DIR]`, or `claude-sessions` for Claude Code session paths. See its [SKILL.md](scripts/github-desktop/SKILL.md).                                                                                                                                                                                                                                                                                                                             |
 | `scripts/apply-repo-settings.sh`                  | Applies [`.github/repo-settings.json`](.github/repo-settings.json) to this repo and every consumer; see [Consumers](#consumers).                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
