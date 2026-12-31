@@ -1,6 +1,6 @@
 name: Diagram lint
 
-# Lints a repo's diagrams with the linters in this repo (mermaid-lint/, d2-lint/): mermaid blocks in Markdown, and .d2 files plus d2 blocks.
+# Lints a repo's diagrams with the linters in this repo (diagram-lint/): mermaid blocks in Markdown, and .d2 files plus d2 blocks.
 # Caller (after copying, pin the SHA of the release you want):
 #   jobs:
 #     diagrams:
@@ -13,7 +13,7 @@ name: Diagram lint
 # Both linters are steps of one job, like ci.yml's lint job: each job costs a runner start, a checkout and its own copy of
 # the changed-files lookup, and most repos have one runner.
 # The linters below use `$/`: this repo at the commit of this file, not the caller's checkout, so a change to
-# mermaid-lint/ or d2-lint/ takes effect here without a SHA bump. Callers pin this workflow.
+# diagram-lint/, mermaid-lint/ or d2-lint/ takes effect here without a SHA bump. Callers pin this workflow.
 on:
   workflow_call:
     inputs:
@@ -53,7 +53,11 @@ jobs:
         with:
           persist-credentials: false
       # `$/` is this repo at the commit of this file, not the caller's checkout.
-      - uses: $/mermaid-lint
+      - uses: $/diagram-lint
         if: inputs.mermaid && steps.changed.outputs.lint == 'true'
-      - uses: $/d2-lint
+        with:
+          tool: mermaid
+      - uses: $/diagram-lint
         if: inputs.d2 && steps.changed.outputs.lint == 'true'
+        with:
+          tool: d2
