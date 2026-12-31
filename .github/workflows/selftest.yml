@@ -48,7 +48,7 @@ jobs:
           code=false
           while IFS= read -r f; do
             case "$f" in
-              tests/*|mermaid-lint/*|d2-lint/*|prettier/*) code=true ;;
+              tests/*|diagram-lint/*|mermaid-lint/*|d2-lint/*|prettier/*) code=true ;;
               *.md|docs/*|LICENSE|.gitignore) ;;
               *) code=true ;;
             esac

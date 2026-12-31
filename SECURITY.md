@@ -7,7 +7,7 @@ Please do not open a public issue. Use GitHub's private reporting: **Security â†
 ## Scope
 
 - `.github/workflows/`: the reusable workflows other AardeYamz repos call, and this repo's own CI.
-- `mermaid-lint/` and `d2-lint/`: the diagram linters and their dependencies.
+- `diagram-lint/`, `mermaid-lint/` and `d2-lint/`: the diagram linters and their dependencies.
 
 ## Supported versions
 

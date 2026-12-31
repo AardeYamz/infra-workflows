@@ -372,10 +372,14 @@ jobs:
         uses: $/prettier
       - name: Mermaid diagrams
         if: ${{ !cancelled() && steps.pins.outputs.pin_only != 'true' && steps.diagrams.outputs.lint == 'true' }}
-        uses: $/mermaid-lint
+        uses: $/diagram-lint
+        with:
+          tool: mermaid
       - name: D2 diagrams
         if: ${{ !cancelled() && steps.pins.outputs.pin_only != 'true' && inputs.d2 && steps.diagrams.outputs.lint == 'true' }}
-        uses: $/d2-lint
+        uses: $/diagram-lint
+        with:
+          tool: d2
       - name: Install d2
         if: ${{ !cancelled() && steps.pins.outputs.pin_only != 'true' && inputs.d2-check }}
         uses: $/d2-install

@@ -5,6 +5,7 @@ updates:
     directories:
       [
         "/",
+        "/diagram-lint",
         "/mermaid-lint",
         "/d2-lint",
         "/prettier",
