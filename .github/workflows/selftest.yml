@@ -29,11 +29,12 @@ concurrency:
 jobs:
   # Is this pull request docs only? Markdown (outside the linters' and tests' folders), docs/, LICENSE and .gitignore.
   changes:
+    name: changes
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     permissions:
-      pull-requests: read
+      pull-requests: read # reads changed files to decide which tests to run
     outputs:
       code: ${{ steps.diff.outputs.code }}
     steps:
@@ -57,6 +58,7 @@ jobs:
 
   # `!cancelled() && ... != 'false'`: a push (no `changes` job) or a failed lookup runs the job.
   linters:
+    name: linters
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
     runs-on: ubuntu-26.04
@@ -124,8 +126,8 @@ jobs:
   zizmor:
     permissions:
       contents: read
-      security-events: write
-      actions: read
+      security-events: write # lets zizmor upload SARIF to code scanning
+      actions: read # lets code scanning inspect workflow run metadata
     uses: ./.github/workflows/zizmor.yml
 
   actionlint:
@@ -136,8 +138,8 @@ jobs:
   codeql:
     permissions:
       contents: read
-      security-events: write
-      actions: read
+      security-events: write # lets CodeQL upload results to code scanning
+      actions: read # lets CodeQL read workflow run metadata
     uses: ./.github/workflows/codeql.yml
 
   dependency-review:
@@ -154,7 +156,7 @@ jobs:
       contents: read
       pull-requests: write # lists changed files, and branch-limit comments on the PR
       security-events: write # zizmor and codeql upload SARIF
-      actions: read
+      actions: read # lets shared CI inspect prior PR runs and code scanning metadata
       id-token: write # the nested sync-prs job; GitHub checks it at start even with sync-prs off
     uses: ./.github/workflows/ci.yml
     with:

@@ -36,10 +36,11 @@ permissions:
 
 jobs:
   dispatch:
+    name: dispatch
     runs-on: ${{ inputs.runs-on || vars.RUNNER || 'ubuntu-26.04' }}
     timeout-minutes: 10
     permissions:
-      actions: write
+      actions: write # dispatches the requested follow-up workflows
     steps:
       - name: Dispatch the workflows on the default branch
         env:

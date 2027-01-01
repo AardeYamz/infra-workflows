@@ -61,6 +61,7 @@ permissions: {}
 
 jobs:
   rerun:
+    name: rerun
     if: >-
       github.event_name == 'workflow_run'
       && github.event.workflow_run.conclusion == 'failure'
@@ -69,8 +70,8 @@ jobs:
     runs-on: ${{ inputs.runs-on || vars.RUNNER || 'ubuntu-26.04' }}
     timeout-minutes: 40 # covers the longest allowed wait (30 minutes) plus the re-run
     permissions:
-      actions: write
-      id-token: write
+      actions: write # reads runs and reruns failed jobs if the broker is unavailable
+      id-token: write # authenticates to the token broker
     steps:
       # `$/` is this repo at the commit of this file, not the caller's checkout.
       - id: check

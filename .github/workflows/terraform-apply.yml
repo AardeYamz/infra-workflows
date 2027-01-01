@@ -86,7 +86,7 @@ jobs:
     runs-on: ${{ inputs.runs-on || vars.RUNNER || 'ubuntu-26.04' }}
     permissions:
       contents: read
-      id-token: write
+      id-token: write # obtains broker and provider identity tokens for the plan
     timeout-minutes: 20
     defaults:
       run:
@@ -193,8 +193,8 @@ jobs:
     runs-on: ${{ inputs.runs-on || vars.RUNNER || 'ubuntu-26.04' }}
     permissions:
       contents: read
-      actions: read
-      id-token: write
+      actions: read # validates the plan run and downloads its artifact when needed
+      id-token: write # obtains broker and provider identity tokens for the apply
     timeout-minutes: 20
     concurrency:
       group: tofu-state-${{ inputs.directory }}

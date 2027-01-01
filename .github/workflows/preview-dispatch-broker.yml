@@ -38,12 +38,13 @@ permissions: {}
 
 jobs:
   dispatch:
+    name: dispatch
     runs-on: ${{ inputs.runs-on || vars.RUNNER || 'ubuntu-26.04' }}
     timeout-minutes: 5
     permissions:
       contents: read
-      actions: write
-      id-token: write
+      actions: write # dispatches the deploy if the broker is unavailable
+      id-token: write # authenticates to the token broker
     steps:
       # `$/` is this repo at the commit of this file, not the caller's checkout.
       - id: broker

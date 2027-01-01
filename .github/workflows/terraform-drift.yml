@@ -74,7 +74,7 @@ jobs:
     runs-on: ${{ inputs.runs-on || vars.RUNNER || 'ubuntu-26.04' }}
     permissions:
       contents: read
-      issues: write
+      issues: write # opens, updates or closes the Terraform drift issue
     timeout-minutes: 20
     concurrency:
       group: terraform-drift-${{ inputs.directory }}
@@ -125,8 +125,8 @@ jobs:
     runs-on: ${{ inputs.runs-on || vars.RUNNER || 'ubuntu-26.04' }}
     permissions:
       contents: read
-      issues: write
-      id-token: write
+      issues: write # opens, updates or closes the OpenTofu drift issue
+      id-token: write # obtains broker and provider identity tokens for the drift check
     timeout-minutes: 20
     concurrency:
       # The group the apply, mirror and failback jobs take, not one of this job's own: this plan reads the copy of the

@@ -61,6 +61,7 @@ permissions:
 
 jobs:
   auto-merge:
+    name: auto-merge
     # A Dependabot PR only. fetch-metadata reports no update-type for any other PR, and the rule below takes a missing
     # type as safe, so the guard belongs here and not only in the caller's `if:`.
     if: >-
@@ -70,8 +71,8 @@ jobs:
     runs-on: ${{ inputs.runs-on || vars.RUNNER || 'ubuntu-26.04' }}
     timeout-minutes: 65 # a ceiling; the wait itself is bounded by the timeout-minutes input (max 60)
     permissions:
-      contents: write
-      pull-requests: write
+      contents: write # merges the Dependabot PR
+      pull-requests: write # comments on the Dependabot PR
     outputs:
       merged: ${{ steps.report.outputs.merged }}
     steps:

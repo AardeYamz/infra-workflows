@@ -18,7 +18,7 @@ jobs:
   render:
     permissions:
       contents: read
-      pull-requests: read
+      pull-requests: read # lets the called renderer read PR metadata and changed files
       id-token: write # proves to the broker which repo and workflow this is
     uses: ./.github/workflows/d2-render-broker.yml # this repo's own copy on main, so there is no pin to bump
     with:

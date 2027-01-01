@@ -85,8 +85,8 @@ jobs:
     needs: engine
     permissions:
       contents: read
-      pull-requests: write
-      id-token: write
+      pull-requests: write # lets the called plans comment on the PR
+      id-token: write # lets the OpenTofu plan obtain broker and provider identity tokens
     uses: ./.github/workflows/terraform-plan.yml
     with:
       engine: ${{ needs.engine.outputs.engine }}
@@ -136,8 +136,8 @@ jobs:
     if: ${{ !cancelled() && needs.engine.result == 'success' && needs.lint.result == 'success' }}
     permissions:
       contents: read
-      actions: read
-      id-token: write
+      actions: read # lets the called apply workflow validate and retrieve a plan
+      id-token: write # lets the called workflow obtain broker and provider identity tokens
     uses: ./.github/workflows/terraform-apply.yml
     with:
       engine: ${{ needs.engine.outputs.engine }}

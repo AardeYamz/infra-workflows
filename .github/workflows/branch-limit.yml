@@ -50,7 +50,7 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: read
-      pull-requests: write
+      pull-requests: write # posts or updates the branch-limit comment
     steps:
       # `$/` is this repo at the commit of this file, not the caller's checkout.
       - uses: $/branch-limit

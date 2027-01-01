@@ -26,6 +26,7 @@ permissions: {}
 
 jobs:
   sync:
+    name: sync
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-26.04
     timeout-minutes: 5
@@ -67,6 +68,7 @@ jobs:
         run: gh workflow run retry-lost-runs.yml -R "$OWNER/infra-sites" --ref main -f apply=true
 
   next:
+    name: next
     needs: sync
     # Also after a failed sync: one failure must not stop the clock.
     if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}

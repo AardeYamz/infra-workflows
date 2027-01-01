@@ -63,12 +63,13 @@ permissions:
 
 jobs:
   prune:
+    name: prune
     runs-on: ${{ inputs.runs-on || vars.RUNNER || 'ubuntu-26.04' }}
     timeout-minutes: 15
     permissions:
-      contents: write
-      pull-requests: write
-      id-token: write
+      contents: write # deletes retired release tags
+      pull-requests: write # declares the caller's cleanup PR write scope; the PR itself uses the broker token
+      id-token: write # authenticates to the token broker
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -204,7 +205,7 @@ jobs:
           SOURCE: ${{ steps.write.outputs.source }}
         run: test "$SOURCE" = broker || { echo "::error::the broker gave no token"; exit 1; }
 
-      - if: inputs.dir != '' && steps.folders.outputs.gone != '' && !inputs.dry-run
+      - if: inputs.dir != '' && steps.folders.outputs.gone != '' && !inputs.dry-run # zizmor: ignore[superfluous-actions] -- manages and updates a persistent cleanup PR
         uses: peter-evans/create-pull-request@197560e40247a4a511e4a792e6dbcfbcabd37b03 # v8.1.4
         with:
           token: ${{ steps.write.outputs.token }}

@@ -82,8 +82,8 @@ jobs:
     if: inputs.action == 'apply' && needs.engine.outputs.engine == 'tofu'
     permissions:
       contents: read
-      actions: read
-      id-token: write
+      actions: read # lets the called apply job validate the plan run and download its artifact
+      id-token: write # lets the called apply job obtain broker and provider identity tokens
     uses: ./.github/workflows/terraform-apply.yml
     with:
       engine: tofu

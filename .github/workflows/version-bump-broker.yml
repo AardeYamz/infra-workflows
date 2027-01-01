@@ -65,12 +65,13 @@ permissions: {}
 
 jobs:
   version:
+    name: version
     runs-on: ${{ inputs.runs-on || vars.RUNNER || 'ubuntu-26.04' }}
     timeout-minutes: 10
     permissions:
-      contents: write
-      pull-requests: read
-      id-token: write
+      contents: write # writes the version tag
+      pull-requests: read # reads merged PR labels to choose the version bump
+      id-token: write # authenticates to the broker to open a bump PR
     steps:
       # The default branch, never a PR's code.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

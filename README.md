@@ -36,6 +36,14 @@ The whole pipeline a consumer's change goes through, step by step with what each
 2. Merging releases it: [`release.yml`](.github/workflows/release.yml) tags the next `vX.Y.Z` (patch by default, minor when the merge adds a new workflow file under `.github/workflows/`; label the PR `release:minor`, `release:major` or `release:skip`), creates a release and moves `v1`. Merges touching only Markdown, `LICENSE` or the ruleset release nothing. **Run workflow** on Release does it by hand.
 3. It then dispatches [`bump-consumers.yml`](.github/workflows/bump-consumers.yml), which opens or updates a `chore/workflows-bump` PR in each consumer, repinning `uses: AardeYamz/infra-workflows/...@<sha> # vX.Y.Z`. Uses one-hour tokens of the AardeYamz automation GitHub App, one per consumer and limited to it, from the token broker (variable `BROKER_URL`). `infra-token-broker` is skipped; its Dependabot repins it. Only a tag whose commit is on `main` is bumped to. Consumers merge it like any other PR; a branch left behind a repo that requires up-to-date branches is updated and waited on again. A release older than the newest tag is refused, so an old run cannot move a consumer back (`allow-older` overrides it on a manual run).
 
+## Workflow concurrency
+
+GitHub supports [`concurrency`](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency) at workflow and job scope, including for reusable workflows. Put trigger-specific cancellation and queueing in the caller (for example, cancel superseded preview builds only within the same PR). Put locks around a shared resource in the job that uses it (for example, the `tofu-state-<directory>` group shared by OpenTofu state operations).
+
+In a called workflow, `${{ github.workflow }}` is the **caller's** name. Give any lock in a called workflow a distinct group from its caller's locks, especially if the group cancels in-progress work; [reusing the group can cancel the caller](https://docs.github.com/en/actions/reference/workflows-and-actions/reusing-workflow-configurations#supported-keywords-for-jobs-that-call-a-reusable-workflow).
+
+For this repo's own workflows, Release and Bump consumers queue pending runs with `queue: max`: each release can carry its own version bump, and consumer waves write to the same PR branches. Self-test cancels superseded PR runs. D2 render, Sync clock and Scorecard let the current run finish and keep only the latest pending run; they reconcile current state.
+
 ## Repo layout
 
 ```

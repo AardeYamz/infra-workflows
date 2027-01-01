@@ -32,16 +32,23 @@ on:
         type: boolean
         default: false
 
+# Every wave writes the same branch in each consumer; keep the waves from overlapping.
+concurrency:
+  group: bump-consumers
+  cancel-in-progress: false
+  queue: max
+
 permissions:
   contents: read
 
 jobs:
   release:
+    name: release
     runs-on: ${{ vars.RUNNER || 'ubuntu-26.04' }}
     timeout-minutes: 5
     permissions:
       contents: read
-      id-token: write
+      id-token: write # authenticates to the token broker
     if: github.ref == 'refs/heads/main'
     outputs:
       tag: ${{ steps.r.outputs.tag }}
@@ -92,6 +99,7 @@ jobs:
 
   # The one writer of the issue while the bump jobs run, so parallel jobs cannot overwrite each other's rows.
   progress:
+    name: progress
     needs: release
     runs-on: ${{ vars.RUNNER || 'ubuntu-26.04' }}
     timeout-minutes: 65
@@ -128,11 +136,12 @@ jobs:
         run: python3 .github/bump_table.py --watch
 
   bump:
+    name: bump
     needs: release
     runs-on: ${{ vars.RUNNER || 'ubuntu-26.04' }}
     timeout-minutes: 135
     permissions:
-      id-token: write
+      id-token: write # authenticates to the token broker
     strategy:
       fail-fast: false
       matrix:
@@ -179,7 +188,7 @@ jobs:
           [ ${#files[@]} -gt 0 ] || exit 0
           perl -pi -e 's{AardeYamz/infra-workflows/([\w./-]+@)[0-9a-f]{40}( +# +)v\d+\.\d+\.\d+}{AardeYamz/infra-workflows/$1$ENV{SHA}$2$ENV{TAG}}g' "${files[@]}"
 
-      - id: pr
+      - id: pr # zizmor: ignore[superfluous-actions] -- updates a persistent PR branch and reports the PR for merge and tracking
         uses: peter-evans/create-pull-request@197560e40247a4a511e4a792e6dbcfbcabd37b03 # v8.1.4
         with:
           token: ${{ steps.broker.outputs.token }}
@@ -328,15 +337,16 @@ jobs:
           echo "::notice title=bump-row::{\"pr\":\"$PR\",\"sha\":\"$SHA\"}"
 
   summary:
+    name: summary
     needs: [release, progress, bump]
     if: always() && needs.release.result == 'success'
     runs-on: ${{ vars.RUNNER || 'ubuntu-26.04' }}
     timeout-minutes: 5
     permissions:
-      actions: read
-      checks: read
+      actions: read # reads workflow runs and jobs for the progress table
+      checks: read # reads check annotations containing the bump results
       contents: read
-      id-token: write
+      id-token: write # authenticates to the token broker
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

@@ -67,6 +67,7 @@ permissions: {}
 
 jobs:
   merge:
+    name: merge
     if: >-
       github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success'
       && github.event.workflow_run.event == 'pull_request'
@@ -74,10 +75,10 @@ jobs:
     runs-on: ${{ inputs.runs-on || vars.RUNNER || 'ubuntu-26.04' }}
     timeout-minutes: 10
     permissions:
-      contents: write
-      pull-requests: write
-      actions: write
-      id-token: write
+      contents: write # merges with GITHUB_TOKEN if the broker is unavailable
+      pull-requests: write # comments on the merged PR with the fallback token
+      actions: write # dispatches follow-up workflows after a fallback merge
+      id-token: write # authenticates to the token broker
     outputs:
       merged: ${{ steps.merge.outputs.merged }}
     steps:
