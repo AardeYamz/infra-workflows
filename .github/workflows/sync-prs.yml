@@ -72,12 +72,13 @@ permissions:
 
 jobs:
   sync:
+    name: sync
     runs-on: ${{ inputs.runs-on || vars.RUNNER || 'ubuntu-26.04' }}
     timeout-minutes: 15
     permissions:
-      contents: write
-      pull-requests: write
-      actions: write
+      contents: write # pushes the default-branch merge to PR branches
+      pull-requests: write # requests PR branch updates
+      actions: write # retriggers CI when pushes use GITHUB_TOKEN
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}

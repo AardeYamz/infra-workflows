@@ -47,6 +47,7 @@ permissions: {}
 
 jobs:
   comment:
+    name: comment
     # Same-repo PRs only: a fork's run lists no PR here, and its branches are not this repo's.
     if: >-
       github.event_name == 'workflow_run' && github.event.workflow_run.event == 'pull_request'
@@ -56,8 +57,8 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: read
-      pull-requests: write
-      id-token: write
+      pull-requests: write # posts the branch-limit comment if the broker is unavailable
+      id-token: write # authenticates to the token broker
     steps:
       # `$/` is this repo at the commit of this file, not the caller's checkout.
       - id: broker

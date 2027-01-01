@@ -39,6 +39,7 @@ permissions:
 
 jobs:
   lint:
+    name: lint
     if: inputs.mermaid || inputs.d2
     runs-on: ${{ inputs.runs-on || vars.RUNNER || 'ubuntu-26.04' }}
     timeout-minutes: 15

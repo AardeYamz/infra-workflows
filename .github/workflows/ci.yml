@@ -285,6 +285,7 @@ jobs:
   # workflow, such as a deploy, does not ship the push. Only this push is checked: a later merged PR runs green and ships it.
   # A guard against mistakes, not against someone who can edit workflows.
   reviewed:
+    name: reviewed
     if: >-
       inputs.require-pr && github.event_name == 'push' && github.event.repository.private
       && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
@@ -324,15 +325,16 @@ jobs:
   # Every linter as a step of one job: each job costs a runner restart, and most repos have one runner. A failed linter
   # does not stop the next. diagram-lint.yml, actionlint.yml and zizmor.yml do the same for callers that want one of them.
   lint:
+    name: lint
     # No `needs:`: waiting for `changes` delayed every pull request. On a tested pins-only merge the job skips its steps.
     if: inputs.diagrams || inputs.workflow-lint || inputs.zizmor || inputs.d2-check || inputs.prettier
     runs-on: ${{ inputs.runs-on || vars.RUNNER || 'ubuntu-26.04' }}
     timeout-minutes: 15
     permissions:
       contents: read
-      security-events: write
-      actions: read
-      pull-requests: read
+      security-events: write # uploads zizmor SARIF to code scanning
+      actions: read # lets code scanning inspect workflow run metadata
+      pull-requests: read # looks up the PR when checking a pins-only merge
     steps:
       # The same step in `lint` and `changes`: keep them alike.
       - name: Is this a tested merge of version pins only?
@@ -395,6 +397,7 @@ jobs:
   # not stop the next. Each scanner's result is an output of its own, so `required` and the gate treat gitleaks,
   # osv-scanner and sast as before; the check is `ci / scan`.
   scan:
+    name: scan
     if: >-
       inputs.osv-scanner || inputs.sast || (inputs.gitleaks == 'true' || (inputs.gitleaks == 'auto' && github.event.repository.visibility == 'public'))
     runs-on: ${{ inputs.runs-on || vars.RUNNER || 'ubuntu-26.04' }}
@@ -702,8 +705,8 @@ jobs:
     if: inputs.codeql
     permissions:
       contents: read
-      security-events: write
-      actions: read
+      security-events: write # uploads CodeQL results to code scanning
+      actions: read # lets CodeQL read workflow run metadata
     uses: ./.github/workflows/codeql.yml
     with:
       languages: ${{ inputs.codeql-languages }}
@@ -723,7 +726,7 @@ jobs:
     if: inputs.branch-limit && github.event_name == 'pull_request'
     permissions:
       contents: read
-      pull-requests: write
+      pull-requests: write # lets the called branch-limit job comment on the PR
     uses: ./.github/workflows/branch-limit.yml
     with:
       max-branches: ${{ inputs.max-branches }}
@@ -737,7 +740,7 @@ jobs:
       github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
     permissions:
       contents: read
-      id-token: write
+      id-token: write # lets the called sync job authenticate to the broker
     uses: ./.github/workflows/sync-prs-broker.yml
     with:
       broker-url: ${{ inputs.broker-url }}
@@ -748,14 +751,15 @@ jobs:
   # not when it is a merge that only moved pinned `uses:` versions and its exact files already passed this workflow on the
   # pull request (`lint` asks the same itself). Anything else, or a failed lookup, runs everything.
   changes:
+    name: changes
     # Only the tests wait for this job.
     if: inputs.test != '' || inputs.tests != ''
     runs-on: ${{ inputs.runs-on || vars.RUNNER || 'ubuntu-26.04' }}
     timeout-minutes: 5
     permissions:
       contents: read
-      pull-requests: read
-      actions: read
+      pull-requests: read # reads PR files and changed paths
+      actions: read # checks whether a pins-only merge already passed on its PR
     outputs:
       code: ${{ steps.diff.outputs.code }}
     steps:
@@ -852,6 +856,7 @@ jobs:
       - *tests-2
 
   test:
+    name: test
     needs: changes
     if: inputs.test != '' && needs.changes.outputs.code == 'true' && !(inputs.harden-runner && github.event.repository.visibility == 'public')
     runs-on: ${{ inputs.runs-on || vars.RUNNER || 'ubuntu-26.04' }}
@@ -878,6 +883,7 @@ jobs:
 
   # The same steps behind harden-runner. A job of its own: an action's pre-step runs even when the step's `if` is false.
   test-hardened:
+    name: test-hardened
     needs: changes
     if: inputs.test != '' && needs.changes.outputs.code == 'true' && inputs.harden-runner && github.event.repository.visibility == 'public'
     runs-on: ${{ inputs.runs-on || vars.RUNNER || 'ubuntu-26.04' }}
@@ -895,6 +901,7 @@ jobs:
   # The one check to require. Runs even when a job fails or is cancelled (always()), and only passes when every required
   # job succeeded, so an unfinished or failed job can never be merged past.
   gate:
+    name: gate
     if: always()
     needs:
       [

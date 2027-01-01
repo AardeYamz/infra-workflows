@@ -69,6 +69,7 @@ permissions: {}
 
 jobs:
   budget:
+    name: budget
     runs-on: ${{ inputs.runs-on || vars.RUNNER || 'ubuntu-26.04' }}
     timeout-minutes: 10
     permissions:

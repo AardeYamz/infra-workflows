@@ -97,10 +97,11 @@ permissions:
 
 jobs:
   list:
+    name: list
     runs-on: ${{ inputs.runs-on || vars.RUNNER || 'ubuntu-26.04' }}
     timeout-minutes: 10
     permissions:
-      pull-requests: read
+      pull-requests: read # lists open PRs and their head commits
       actions: read # looks up earlier builds and runs
     outputs:
       build: ${{ steps.list.outputs.build }}
@@ -210,6 +211,7 @@ jobs:
   # when nothing needed building (a closed PR drops out). Runs no PR code. Fork runs have a read-only token and cannot
   # dispatch; the next run of anyone else publishes their state.
   deploy:
+    name: deploy
     needs: [list, build, build-hardened]
     if: ${{ inputs.dispatch && !cancelled() && needs.list.result == 'success' && needs.build.result != 'cancelled' && needs.build-hardened.result != 'cancelled' }}
     runs-on: ${{ inputs.runs-on || vars.RUNNER || 'ubuntu-26.04' }}

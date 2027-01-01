@@ -79,7 +79,7 @@ jobs:
     runs-on: ${{ inputs.runs-on || vars.RUNNER || 'ubuntu-26.04' }}
     permissions:
       contents: read
-      pull-requests: write
+      pull-requests: write # posts or updates the Terraform plan comment
     timeout-minutes: 20
     defaults:
       run:
@@ -194,8 +194,8 @@ jobs:
     runs-on: ${{ inputs.runs-on || vars.RUNNER || 'ubuntu-26.04' }}
     permissions:
       contents: read
-      pull-requests: write
-      id-token: write
+      pull-requests: write # posts or updates the OpenTofu plan comment
+      id-token: write # obtains broker and provider identity tokens for the plan
     timeout-minutes: 20
     defaults:
       run:

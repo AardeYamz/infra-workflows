@@ -10,6 +10,11 @@ on:
     branches: [main]
   workflow_dispatch:
 
+# A newer scan can replace a queued one; Scorecard publishes the current posture of the default branch.
+concurrency:
+  group: scorecard-${{ github.ref }}
+  cancel-in-progress: false
+
 # Nothing runs outside the job below, which declares the four permissions it needs; read-all here would only widen
 # the token every future job inherits.
 permissions: {}
@@ -21,9 +26,9 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: read
-      security-events: write
-      id-token: write
-      actions: read
+      security-events: write # uploads Scorecard SARIF to code scanning
+      id-token: write # authenticates to the public Scorecard API
+      actions: read # lets SARIF upload inspect workflow run metadata
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

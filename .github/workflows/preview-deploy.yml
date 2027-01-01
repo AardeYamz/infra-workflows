@@ -206,6 +206,7 @@ jobs:
   # The default branch's build runs third-party code (its dependencies, which Dependabot may have merged on its own), so it
   # runs here, with no secrets, and hands the deploy job only the built files.
   main:
+    name: main
     if: inputs.main-output != '' && inputs.pr-data-paths == ''
     runs-on: ${{ inputs.runs-on || vars.RUNNER || 'ubuntu-26.04' }}
     timeout-minutes: ${{ inputs.timeout-minutes }}
@@ -243,14 +244,15 @@ jobs:
           overwrite: true
 
   deploy:
+    name: deploy
     needs: main
     if: ${{ !cancelled() && (needs.main.result == 'success' || needs.main.result == 'skipped') }}
     runs-on: ${{ inputs.runs-on || vars.RUNNER || 'ubuntu-26.04' }}
     timeout-minutes: ${{ inputs.timeout-minutes }}
     permissions:
       contents: read
-      actions: read
-      pull-requests: write
+      actions: read # lists workflow runs and downloads their preview artifacts
+      pull-requests: write # posts or updates preview links on open PRs
     outputs:
       pages-artifact: ${{ steps.pages.outputs.name }}
     env:

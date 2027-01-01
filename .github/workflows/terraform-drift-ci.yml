@@ -76,8 +76,8 @@ jobs:
     if: ${{ inputs.check && !cancelled() && needs.engine.result == 'success' }}
     permissions:
       contents: read
-      issues: write
-      id-token: write
+      issues: write # lets the called workflow open, update or close drift issues
+      id-token: write # lets OpenTofu obtain broker and provider identity tokens
     uses: ./.github/workflows/terraform-drift.yml
     with:
       engine: ${{ needs.engine.outputs.engine }}
