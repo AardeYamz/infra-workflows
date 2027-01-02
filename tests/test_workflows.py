@@ -209,6 +209,9 @@ class MergePolledTest(StepTest):
                 r = self.poll(*checks)
                 self.assertNotEqual(r.returncode, 0)
                 self.assertEqual(self.made(r, "pr", "merge"), [])
+                # A failed or cancelled check stops the wait at once instead of after the timeout.
+                stopped = any(bucket in ("fail", "cancel") for _, bucket in checks)
+                self.assertEqual(len(self.made(r, "pr", "checks")) == 1, stopped)
 
 
 class MergeCommentTest(StepTest):
